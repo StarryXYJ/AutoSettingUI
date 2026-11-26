@@ -123,7 +123,6 @@ public class WpfAutoSettingPanel : Control
     private TreeView? _navigationTree;
     private ISettingDescriptorProvider? _effectiveProvider;
     private bool _ownsProvider;
-    private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, FrameworkElement> _sectionControlMap = new();
     private IEnumerable? _previousTargets;
@@ -548,7 +547,6 @@ public class WpfAutoSettingPanel : Control
         _factories.Clear();
 
         // Clear previous data
-        _formSections.Clear();
         _sectionControlMap.Clear();
         _readOnlyControls.Clear();
         _visibilityControls.Clear();

@@ -36,7 +36,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
     private bool _ownsReflectionProvider;
     private bool _ownsGeneratedProvider;
     private bool _usesRegistryProvider;
-    private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, global::Avalonia.Controls.Control> _sectionControlMap = new();
     private IEnumerable? _previousTargets;
@@ -586,7 +585,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
         _targetBindings.Clear();
 
         // Clear previous data
-        _formSections.Clear();
         _navigationNodes.Clear();
         _sectionControlMap.Clear();
         _commands.Clear();
