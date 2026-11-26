@@ -19,6 +19,10 @@ fallback behavior.
 
 Registry operations are synchronized. `GetAllProviders()` returns a snapshot;
 holding it also keeps its providers alive until the snapshot is released.
+For collectible contexts, finish provider registration before requesting
+`AssemblyLoadContext.Unload()` and do not register providers after unloading has
+started. Registration racing with the unload event can miss automatic removal;
+the host must serialize these operations or explicitly unregister the provider.
 
 ## Documentation
 

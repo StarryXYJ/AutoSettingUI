@@ -20,6 +20,8 @@ Providers registered through `AotSettingRegistry.RegisterProvider`, including
 source-generated providers, are removed when their collectible load context is
 explicitly unloaded. Hosts must still release project-owned references, including
 providers assigned directly to panel or legacy registry properties.
+Finish provider registration before starting unload; registration racing with
+the unload event can miss automatic removal and requires explicit unregistration.
 
 See the [project documentation](https://github.com/StarryXYJ/AutoSettingUI)
 for usage.
