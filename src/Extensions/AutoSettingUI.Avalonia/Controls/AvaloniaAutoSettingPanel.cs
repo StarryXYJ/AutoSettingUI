@@ -20,6 +20,10 @@ using AutoSettingUI.Core.Models;
 using AutoSettingUI.Core.Providers;
 using AutoSettingUI.Avalonia;
 using AutoSettingUI.Internal;
+#if !AVALONIA12
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Markup.Xaml.MarkupExtensions.CompiledBindings;
+#endif
 
 namespace AutoSettingUI.Avalonia.Controls;
 
@@ -42,9 +46,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     private readonly List<DelegateCommand> _commands = new();
     private readonly List<INotifyPropertyChanged> _subscribedTargets = new();
     private readonly List<Action> _controlCleanup = new();
-#if AVALONIA12
     private readonly List<IDisposable> _targetBindings = new();
-#endif
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsReadOnlyGetter)> _readOnlyControls = new();
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsVisibleGetter)> _visibilityControls = new();
     private readonly List<(TextBlock TextBlock, string? ResourceKey, string FallbackText)> _localizedTextBlocks = new();
@@ -581,11 +583,9 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         foreach (var cleanup in _controlCleanup)
             cleanup();
         _controlCleanup.Clear();
-#if AVALONIA12
         foreach (var binding in _targetBindings)
             binding.Dispose();
         _targetBindings.Clear();
-#endif
 
         // Clear previous data
         _formSections.Clear();
@@ -1695,21 +1695,13 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 if (p.PropertyType == typeof(bool))
                 {
                     var ts = new ToggleSwitch();
-#if AVALONIA12
                     BindCollectionProperty(ts, ToggleSwitch.IsCheckedProperty, p, item);
-#else
-                    ts.Bind(ToggleSwitch.IsCheckedProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
-#endif
                     editor = ts;
                 }
                 else
                 {
                     var tb = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-#if AVALONIA12
                     BindCollectionProperty(tb, TextBox.TextProperty, p, item);
-#else
-                    tb.Bind(TextBox.TextProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
-#endif
                     editor = tb;
                 }
 
@@ -1732,16 +1724,12 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         }, true);
     }
 
-#if AVALONIA12
     private void BindCollectionProperty(Control control, AvaloniaProperty property, PropertyInfo propertyInfo, object item)
     {
         var info = new global::Avalonia.Data.Core.ClrPropertyInfo(propertyInfo.Name,
             propertyInfo.GetValue, propertyInfo.SetValue, propertyInfo.PropertyType);
-        var path = new CompiledBindingPathBuilder().Property(info, (reference, p) =>
-            new TargetPropertyAccessor(reference, p)).Build();
-        _targetBindings.Add(control.Bind(property, new CompiledBinding(path) { Source = item, Mode = BindingMode.TwoWay }));
+        BindCompiledProperty(control, property, info, item);
     }
-#endif
 
     #endregion
 
@@ -1904,15 +1892,20 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
     private void BindTargetProperty(global::Avalonia.Controls.Control control, AvaloniaProperty property, Core.Models.PropertyDescriptor prop, object target)
     {
-#if AVALONIA12
         var info = new global::Avalonia.Data.Core.ClrPropertyInfo(prop.PropertyName,
             o => _accessor?.GetValue(o, prop.PropertyName),
             (o, value) => _accessor?.SetValue(o, prop.PropertyName, value), prop.PropertyType);
+        BindCompiledProperty(control, property, info, target);
+    }
+
+    private void BindCompiledProperty(Control control, AvaloniaProperty property, global::Avalonia.Data.Core.IPropertyInfo info, object source)
+    {
         var path = new CompiledBindingPathBuilder().Property(info, (reference, propertyInfo) =>
             new TargetPropertyAccessor(reference, propertyInfo)).Build();
-        _targetBindings.Add(control.Bind(property, new CompiledBinding(path) { Source = target, Mode = BindingMode.TwoWay }));
+#if AVALONIA12
+        _targetBindings.Add(control.Bind(property, new CompiledBinding(path) { Source = source, Mode = BindingMode.TwoWay }));
 #else
-        control.Bind(property, new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+        _targetBindings.Add(control.Bind(property, new CompiledBindingExtension(path) { Source = source, Mode = BindingMode.TwoWay }));
 #endif
     }
 

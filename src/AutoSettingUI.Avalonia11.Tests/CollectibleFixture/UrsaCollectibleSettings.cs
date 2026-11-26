@@ -18,3 +18,14 @@ public sealed class UrsaCollectibleItem
 {
     public string Name { get; set; } = "Item before";
 }
+
+[SettingUI]
+public sealed class AvaloniaCollectibleSettings : INotifyPropertyChanged
+{
+    private int _samples = 16;
+    [AutoSettingUI.Avalonia.Attributes.NumericUpDown(Minimum = 1, Maximum = 128)]
+    public int Samples { get => _samples; set { _samples = value; PropertyChanged?.Invoke(this, new(nameof(Samples))); } }
+    [CollectionEditor]
+    public List<UrsaCollectibleItem> Items { get; set; } = [new()];
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
