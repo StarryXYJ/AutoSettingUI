@@ -33,6 +33,14 @@ public sealed class Settings
     public string Name { get; set; } = "";
 }
 
+public enum SampleMode { First, Second }
+
+[SettingUI]
+public sealed class EnumSettings
+{
+    public SampleMode Mode { get; set; }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -49,6 +57,29 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void AvaloniaAndUrsaEnumsWriteBack()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        foreach (var assembly in new[] { "AutoSettingUI.Avalonia", "AutoSettingUI.Ursa" })
+            Application.Current.Styles.Add(new StyleInclude(new Uri($"avares://{assembly}/")) { Source = new Uri($"avares://{assembly}/Themes/Generic.axaml") });
+        var first = new EnumSettings();
+        var second = new EnumSettings();
+        var avalonia = new AvaloniaAutoSettingPanel { Targets = new[] { first }, ShowNavigation = false };
+        var ursa = new UrsaAutoSettingPanel { Targets = new[] { second }, ShowNavigation = false };
+        var window = new Window { Width = 800, Height = 500, Content = new StackPanel { Children = { avalonia, ursa } } };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            avalonia.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem = nameof(SampleMode.Second);
+            ursa.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem = nameof(SampleMode.Second);
+            Assert.That(first.Mode, Is.EqualTo(SampleMode.Second));
+            Assert.That(second.Mode, Is.EqualTo(SampleMode.Second));
+        }
+        finally { avalonia.Targets = null; ursa.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void EmptyAvaloniaTargetsCanBePopulatedAfterTemplateIsApplied()
     {

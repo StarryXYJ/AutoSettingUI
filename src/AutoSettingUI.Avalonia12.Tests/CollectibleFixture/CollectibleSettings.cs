@@ -19,12 +19,15 @@ public sealed class CollectibleSettings : INotifyPropertyChanged
     public double Custom { get => _custom; set { _custom = value; PropertyChanged?.Invoke(this, new(nameof(Custom))); } }
     public bool PlainToggle { get; set; } = true;
     public string Name { get; set; } = "Before";
+    public FixtureMode Mode { get; set; } = FixtureMode.First;
     [CollectionEditor]
     public List<CollectibleItem> Items { get; set; } = [new()];
     [Hide]
     public int SubscriberCount => PropertyChanged?.GetInvocationList().Length ?? 0;
     public event PropertyChangedEventHandler? PropertyChanged;
 }
+
+public enum FixtureMode { First, Second }
 
 public sealed class CollectibleItem : INotifyPropertyChanged
 {

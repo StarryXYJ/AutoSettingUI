@@ -42,6 +42,7 @@ public class CollectibleTests
         var toggle = panel.GetVisualDescendants().OfType<CheckBox>().Single();
         var custom = panel.GetVisualDescendants().OfType<Slider>().Single();
         var plain = panel.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+        var mode = panel.GetVisualDescendants().OfType<ComboBox>().Single();
         var text = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Before");
         var itemText = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Item before");
         Assert.That(number.Value, Is.EqualTo(16));
@@ -54,12 +55,14 @@ public class CollectibleTests
         plain.IsChecked = false;
         text.Text = "After";
         itemText.Text = "Item after";
+        mode.SelectedItem = "Second";
         Dispatcher.UIThread.RunJobs();
         Assert.That(target.GetType().GetProperty("Scale")!.GetValue(target), Is.EqualTo(2.5d));
         Assert.That(target.GetType().GetProperty("Enabled")!.GetValue(target), Is.False);
         Assert.That(target.GetType().GetProperty("Custom")!.GetValue(target), Is.EqualTo(6d));
         Assert.That(target.GetType().GetProperty("PlainToggle")!.GetValue(target), Is.False);
         Assert.That(target.GetType().GetProperty("Name")!.GetValue(target), Is.EqualTo("After"));
+        Assert.That(target.GetType().GetProperty("Mode")!.GetValue(target)!.ToString(), Is.EqualTo("Second"));
         var item = ((System.Collections.IList)target.GetType().GetProperty("Items")!.GetValue(target)!)[0]!;
         Assert.That(item.GetType().GetProperty("Name")!.GetValue(item), Is.EqualTo("Item after"));
         target.GetType().GetProperty("Samples")!.SetValue(target, 48);

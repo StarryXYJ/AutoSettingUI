@@ -40,4 +40,8 @@ public class ReflectionPropertyAccessor : IPropertyValueAccessor
         }
         return null;
     }
+
+    /// <inheritdoc />
+    public object? GetEnumValue(Type enumType, string value)
+        => enumType.IsEnum && Enum.TryParse(enumType, value, out var result) ? result : null;
 }

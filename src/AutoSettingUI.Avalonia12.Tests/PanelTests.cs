@@ -58,6 +58,27 @@ public sealed class CountingAccessor : IPropertyValueAccessor
     public object? GetEnumValue(string typeName, string value) => _inner.GetEnumValue(typeName, value);
 }
 
+public enum TestMode { First, Second }
+
+[SettingUI]
+public sealed class EnumSettings
+{
+    public TestMode Mode { get; set; }
+}
+
+public sealed class LegacyEnumAccessor : IPropertyValueAccessor
+{
+    private readonly ReflectionPropertyAccessor _inner = new();
+    public int EnumRequests { get; private set; }
+    public object? GetValue(object target, string propertyName) => _inner.GetValue(target, propertyName);
+    public void SetValue(object target, string propertyName, object? value) => _inner.SetValue(target, propertyName, value);
+    public object? GetEnumValue(string typeName, string value)
+    {
+        EnumRequests++;
+        return typeName == typeof(TestMode).FullName ? Enum.Parse<TestMode>(value) : null;
+    }
+}
+
 [SettingUI]
 [MainHeader("settings.header", UseResourceKey = true)]
 public sealed class LocalizedSettings
@@ -96,6 +117,26 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void EnumBindingUsesLegacyCustomAccessor()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var target = new EnumSettings();
+        var accessor = new LegacyEnumAccessor();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, PropertyAccessor = accessor, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            panel.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem = nameof(TestMode.Second);
+            Assert.That(target.Mode, Is.EqualTo(TestMode.Second));
+            Assert.That(accessor.EnumRequests, Is.EqualTo(1));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void EmptyTargetsCanBePopulatedAfterTemplateIsApplied()
     {

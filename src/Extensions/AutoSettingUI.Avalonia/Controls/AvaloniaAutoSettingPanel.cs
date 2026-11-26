@@ -896,7 +896,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 {
                     if (comboBox.SelectedItem is string selectedValue && _accessor != null)
                     {
-                        var parsedValue = _accessor.GetEnumValue(prop.PropertyTypeName, selectedValue);
+                        var parsedValue = _accessor.GetEnumValue(prop.PropertyType, selectedValue);
                         if (parsedValue != null)
                         {
                             _accessor.SetValue(target, prop.PropertyName, parsedValue);

@@ -20,6 +20,14 @@ public sealed class Settings
     public string Name { get; set; } = "";
 }
 
+public enum SampleMode { First, Second }
+
+[SettingUI]
+public sealed class EnumSettings
+{
+    public SampleMode Mode { get; set; }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -36,6 +44,22 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [Test, Apartment(ApartmentState.STA)]
+    public void EnumSelectionWritesBack()
+    {
+        var target = new EnumSettings();
+        var panel = new WpfAutoSettingPanel { Targets = new ObservableCollection<object> { target } };
+        var window = new Window { Width = 400, Height = 400, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            PumpDispatcher();
+            Descendants(panel).OfType<ComboBox>().Single().SelectedItem = nameof(SampleMode.Second);
+            Assert.That(target.Mode, Is.EqualTo(SampleMode.Second));
+        }
+        finally { window.Close(); }
+    }
+
     [Test, Apartment(ApartmentState.STA)]
     public void PanelUpdatesOnUiThreadAndDetaches()
     {

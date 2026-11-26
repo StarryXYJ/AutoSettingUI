@@ -488,8 +488,8 @@ public class WpfControlFactory
                 if (comboBox.SelectedItem is string selectedName)
                 {
                     // Parse the enum value from string
-                    var enumType = GetTypeFromName(prop.PropertyTypeName);
-                    if (enumType is not null)
+                    var enumType = prop.PropertyType;
+                    if (enumType.IsEnum)
                     {
                         var newValue = Enum.Parse(enumType, selectedName);
                         SetValue(target, prop.PropertyName, newValue);
@@ -500,8 +500,8 @@ public class WpfControlFactory
         else
         {
             // Fallback to runtime type resolution
-            var enumType = GetTypeFromName(prop.PropertyTypeName);
-            if (enumType is not null && enumType.IsEnum)
+            var enumType = prop.PropertyType;
+            if (enumType.IsEnum)
             {
                 foreach (var name in Enum.GetNames(enumType))
                 {
@@ -517,7 +517,7 @@ public class WpfControlFactory
 
             comboBox.SelectionChanged += (s, e) =>
             {
-                if (comboBox.SelectedItem is string selectedName && enumType is not null)
+                if (comboBox.SelectedItem is string selectedName && enumType.IsEnum)
                 {
                     var newValue = Enum.Parse(enumType, selectedName);
                     SetValue(target, prop.PropertyName, newValue);

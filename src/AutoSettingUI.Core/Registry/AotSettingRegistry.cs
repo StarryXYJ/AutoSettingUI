@@ -215,5 +215,15 @@ public static class AotSettingRegistry
             }
             return null;
         }
+
+        public object? GetEnumValue(Type enumType, string value)
+        {
+            foreach (var accessor in _accessors)
+            {
+                var result = accessor.GetEnumValue(enumType, value);
+                if (result != null) return result;
+            }
+            return null;
+        }
     }
 }

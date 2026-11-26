@@ -29,4 +29,10 @@ public interface IPropertyValueAccessor
     /// <param name="value">The string value to parse.</param>
     /// <returns>The enum value object.</returns>
     object? GetEnumValue(string typeName, string value);
+
+    /// <summary>
+    /// Gets an enum value using its known type. Existing accessors can continue
+    /// to implement the string overload; its full name is used by default.
+    /// </summary>
+    object? GetEnumValue(Type enumType, string value) => GetEnumValue(enumType.FullName ?? enumType.Name, value);
 }

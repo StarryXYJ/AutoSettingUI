@@ -920,6 +920,15 @@ public class TestSettings
 public sealed class AotSettingRegistryTests
 {
     [Fact]
+    public void ReflectionAccessor_ResolvesKnownEnumTypeAndRejectsInvalidNames()
+    {
+        IPropertyValueAccessor accessor = new ReflectionPropertyAccessor();
+        Assert.Equal(DayOfWeek.Friday, accessor.GetEnumValue(typeof(DayOfWeek), "Friday"));
+        Assert.Null(accessor.GetEnumValue(typeof(DayOfWeek), "Invalid"));
+        Assert.Null(accessor.GetEnumValue(typeof(string), "Invalid"));
+    }
+
+    [Fact]
     public void UnregisterProvider_RemovesItsSeparateAccessor()
     {
         AotSettingRegistry.Clear();
