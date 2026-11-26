@@ -17,6 +17,7 @@ using DynamicLocalization.Core.Providers;
 using System.Globalization;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using NUnit.Framework;
 
 [assembly: AvaloniaTestApplication(typeof(AutoSettingUI.Avalonia12.Tests.TestApp))]
@@ -84,6 +85,18 @@ public sealed class ObservableControls : INotifyPropertyChanged
     }
 }
 
+[SettingUI]
+public sealed class CollectionSettings
+{
+    [CollectionEditor]
+    public ObservableCollection<CollectionItem> Items { get; } = new();
+}
+
+public sealed class CollectionItem
+{
+    public string Name { get; set; } = "Item";
+}
+
 public sealed class LegacyEnumAccessor : IPropertyValueAccessor
 {
     private readonly ReflectionPropertyAccessor _inner = new();
@@ -135,6 +148,63 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void RecycledCollectionEditorsWriteToTheirCurrentItems()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var target = new CollectionSettings();
+        for (var i = 0; i < 50; i++) target.Items.Add(new CollectionItem { Name = $"Item {i}" });
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 600, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
+            list.ScrollIntoView(target.Items[49]); Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Any(x => x.Text == "Item 0"), Is.False);
+            var lastText = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Item 49");
+            lastText.Text = "Changed last"; Dispatcher.UIThread.RunJobs();
+            Assert.That(target.Items[49].Name, Is.EqualTo("Changed last"));
+            Assert.That(target.Items[0].Name, Is.EqualTo("Item 0"));
+            list.ScrollIntoView(target.Items[0]); Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Any(x => x.Text == "Item 0"), Is.True);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void RemovedCollectionItemIsReleasedWhilePanelRemainsOpen()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var target = new CollectionSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 600, Height = 700 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var weak = AddAndRemoveItem(target, panel);
+            for (var i = 0; i < 10 && weak.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); Dispatcher.UIThread.RunJobs(); }
+            Assert.That(weak.IsAlive, Is.False);
+            GC.KeepAlive(panel);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AddAndRemoveItem(CollectionSettings target, AvaloniaAutoSettingPanel panel)
+    {
+        var item = new CollectionItem();
+        target.Items.Add(item);
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Any(x => x.Text == "Item"), Is.True);
+        var weak = new WeakReference(item);
+        target.Items.Remove(item);
+        Dispatcher.UIThread.RunJobs();
+        return weak;
+    }
+
     [AvaloniaTest]
     public void OrdinaryControlsFollowNamedAndAllPropertiesNotifications()
     {

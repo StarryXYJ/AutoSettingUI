@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using AutoSettingUI.Avalonia.Controls;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
@@ -65,6 +66,15 @@ public sealed class UrsaLifetimeSettings : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged { add => _changed += value; remove => _changed -= value; }
 }
 
+[SettingUI]
+public sealed class CollectionSettings
+{
+    [CollectionEditor]
+    public ObservableCollection<CollectionEntry> Items { get; } = new();
+}
+
+public sealed class CollectionEntry { public string Name { get; set; } = "Item"; }
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -81,6 +91,41 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void RemovedCollectionItemsAreReleasedByAvaloniaAndUrsa()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        foreach (var assembly in new[] { "AutoSettingUI.Avalonia", "AutoSettingUI.Ursa" })
+            Application.Current.Styles.Add(new StyleInclude(new Uri($"avares://{assembly}/")) { Source = new Uri($"avares://{assembly}/Themes/Generic.axaml") });
+        var first = new CollectionSettings();
+        var second = new CollectionSettings();
+        var avalonia = new AvaloniaAutoSettingPanel { Targets = new[] { first }, ShowNavigation = false };
+        var ursa = new UrsaAutoSettingPanel { Targets = new[] { second }, ShowNavigation = false };
+        var window = new Window { Width = 700, Height = 900, Content = new StackPanel { Children = { avalonia, ursa } } };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var firstWeak = AddAndRemoveItem(first, avalonia);
+            var secondWeak = AddAndRemoveItem(second, ursa);
+            for (var i = 0; i < 10 && (firstWeak.IsAlive || secondWeak.IsAlive); i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); Dispatcher.UIThread.RunJobs(); }
+            Assert.That(firstWeak.IsAlive, Is.False);
+            Assert.That(secondWeak.IsAlive, Is.False);
+            GC.KeepAlive(avalonia); GC.KeepAlive(ursa);
+        }
+        finally { avalonia.Targets = null; ursa.Targets = null; window.Close(); }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AddAndRemoveItem(CollectionSettings settings, Control panel)
+    {
+        var item = new CollectionEntry();
+        settings.Items.Add(item); Dispatcher.UIThread.RunJobs();
+        Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Any(x => x.Text == "Item"), Is.True);
+        var weak = new WeakReference(item);
+        settings.Items.Remove(item); Dispatcher.UIThread.RunJobs();
+        return weak;
+    }
+
     [AvaloniaTest]
     public void UrsaRendersRegisteredAndReflectionTargetsTogether()
     {
