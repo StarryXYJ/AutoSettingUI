@@ -920,6 +920,78 @@ public class TestSettings
 public sealed class AotSettingRegistryTests
 {
     [Fact]
+    public void UnregisterProvider_RemovesItsSeparateAccessor()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var provider = new AutoSettingUI.Core.Providers.ReflectionSettingDescriptorProvider();
+            var accessor = new ReflectionPropertyAccessor();
+            AotSettingRegistry.RegisterProvider(provider, accessor);
+            AotSettingRegistry.RegisterProvider(provider, accessor);
+            AotSettingRegistry.UnregisterProvider(provider);
+            Assert.Null(AotSettingRegistry.Provider);
+            Assert.Null(AotSettingRegistry.Accessor);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
+    public void UnregisterProvider_KeepsSharedAccessorUntilLastOwnerIsRemoved()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var first = new AutoSettingUI.Core.Providers.ReflectionSettingDescriptorProvider();
+            var second = new AutoSettingUI.Core.Providers.ReflectionSettingDescriptorProvider();
+            var accessor = new ReflectionPropertyAccessor();
+            AotSettingRegistry.RegisterProvider(first, accessor);
+            AotSettingRegistry.RegisterProvider(second, accessor);
+            AotSettingRegistry.UnregisterProvider(first);
+            Assert.Same(accessor, AotSettingRegistry.Accessor);
+            AotSettingRegistry.UnregisterProvider(second);
+            Assert.Null(AotSettingRegistry.Accessor);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
+    public void UnregisterProvider_DoesNotRemoveLegacyAccessor()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var provider = new AutoSettingUI.Core.Providers.ReflectionSettingDescriptorProvider();
+            var accessor = new ReflectionPropertyAccessor();
+            AotSettingRegistry.Accessor = accessor;
+            AotSettingRegistry.RegisterProvider(provider, accessor);
+            AotSettingRegistry.UnregisterProvider(provider);
+            Assert.Same(accessor, AotSettingRegistry.Accessor);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
+    public void ExplicitSharedAccessorDoesNotRegisterProviderAsAnExtraAccessor()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var first = new MockSettingDescriptorProvider("First");
+            var second = new MockSettingDescriptorProvider("Second");
+            var accessor = new ReflectionPropertyAccessor();
+            AotSettingRegistry.RegisterProvider(first, accessor);
+            AotSettingRegistry.RegisterProvider(second, accessor);
+            Assert.Same(accessor, AotSettingRegistry.Accessor);
+            AotSettingRegistry.UnregisterProvider(first);
+            Assert.Same(accessor, AotSettingRegistry.Accessor);
+            AotSettingRegistry.UnregisterProvider(second);
+            Assert.Null(AotSettingRegistry.Accessor);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
     public void RegisterProvider_AddsProviderToList()
     {
         AotSettingRegistry.Clear();

@@ -7,6 +7,8 @@ public static class AotSettingRegistry
 {
     private static readonly List<ISettingDescriptorProvider> _providers = [];
     private static readonly List<IPropertyValueAccessor> _accessors = [];
+    private static readonly Dictionary<ISettingDescriptorProvider, HashSet<IPropertyValueAccessor>> _providerAccessors = [];
+    private static readonly HashSet<IPropertyValueAccessor> _standaloneAccessors = [];
 
     private static ISettingDescriptorProvider? _legacyProvider;
     private static IPropertyValueAccessor? _legacyAccessor;
@@ -30,6 +32,8 @@ public static class AotSettingRegistry
         set
         {
             _legacyAccessor = value;
+            if (value != null)
+                _standaloneAccessors.Add(value);
             if (value != null && !_accessors.Contains(value))
             {
                 _accessors.Insert(0, value);
@@ -46,13 +50,14 @@ public static class AotSettingRegistry
             _providers.Add(provider);
         }
 
-        if (accessor != null && !_accessors.Contains(accessor))
+        var associatedAccessor = accessor ?? provider as IPropertyValueAccessor;
+        if (associatedAccessor != null)
         {
-            _accessors.Add(accessor);
-        }
-        else if (provider is IPropertyValueAccessor propAccessor && !_accessors.Contains(propAccessor))
-        {
-            _accessors.Add(propAccessor);
+            if (!_providerAccessors.TryGetValue(provider, out var associated))
+                _providerAccessors[provider] = associated = [];
+            associated.Add(associatedAccessor);
+            if (!_accessors.Contains(associatedAccessor))
+                _accessors.Add(associatedAccessor);
         }
 
         _legacyProvider = null;
@@ -62,9 +67,14 @@ public static class AotSettingRegistry
     public static void UnregisterProvider(ISettingDescriptorProvider provider)
     {
         _providers.Remove(provider);
-        if (provider is IPropertyValueAccessor accessor)
+        if (_providerAccessors.Remove(provider, out var associated))
         {
-            _accessors.Remove(accessor);
+            foreach (var accessor in associated)
+            {
+                if (!_standaloneAccessors.Contains(accessor) &&
+                    !_providerAccessors.Values.Any(other => other.Contains(accessor)))
+                    _accessors.Remove(accessor);
+            }
         }
         _legacyProvider = null;
         _legacyAccessor = null;
@@ -76,6 +86,8 @@ public static class AotSettingRegistry
     {
         _providers.Clear();
         _accessors.Clear();
+        _providerAccessors.Clear();
+        _standaloneAccessors.Clear();
         _legacyProvider = null;
         _legacyAccessor = null;
     }
