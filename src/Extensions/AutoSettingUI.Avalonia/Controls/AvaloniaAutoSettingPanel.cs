@@ -1263,7 +1263,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                         _accessor.SetValue(target, prop.PropertyName, convertedValue);
                 }
             }
-            catch { /* Ignore conversion errors */ }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Could not write {prop.PropertyName}: {ex.GetType().Name}"); }
         }
 
         // Add validation if attributes exist

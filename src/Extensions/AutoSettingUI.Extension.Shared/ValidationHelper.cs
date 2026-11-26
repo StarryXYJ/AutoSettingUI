@@ -126,7 +126,7 @@ public static class ValidationHelper
                     return false;
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Could not validate minimum for {property.Name}: {ex.GetType().Name}"); }
         }
 
         if (!double.IsNaN(validation.MaxValue))
@@ -140,7 +140,7 @@ public static class ValidationHelper
                     return false;
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Could not validate maximum for {property.Name}: {ex.GetType().Name}"); }
         }
 
         return true;
@@ -157,7 +157,10 @@ public static class ValidationHelper
             BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
 
         if (method == null)
+        {
+            System.Diagnostics.Debug.WriteLine($"Validation method {validation.ValidateMethod} for {property.Name} was not found.");
             return true;
+        }
 
         var result = method.IsStatic
             ? method.Invoke(null, new[] { value })
@@ -184,8 +187,9 @@ public static class ValidationHelper
         {
             return Convert.ChangeType(stringValue, targetType);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"Could not convert validation input to {targetType.Name}: {ex.GetType().Name}");
             return value;
         }
     }

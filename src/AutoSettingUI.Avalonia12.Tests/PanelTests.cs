@@ -49,6 +49,14 @@ public sealed class CommandSettings
 }
 
 [SettingUI]
+public sealed class InputSettings
+{
+    [Validation(Required = true)]
+    public string RequiredText { get; set; } = "initial";
+    public int Number { get; set; } = 12;
+}
+
+[SettingUI]
 public sealed class NotifyingSettings : INotifyPropertyChanged
 {
     private int _samples = 7;
@@ -155,6 +163,29 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void InvalidTextKeepsExistingWritebackRules()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var settings = new InputSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { settings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "initial");
+            var number = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "12");
+            text.Text = ""; number.Text = "invalid"; Dispatcher.UIThread.RunJobs();
+            Assert.That(settings.RequiredText, Is.EqualTo("initial"));
+            Assert.That(settings.Number, Is.EqualTo(12));
+            text.Text = "updated"; number.Text = "34"; Dispatcher.UIThread.RunJobs();
+            Assert.That(settings.RequiredText, Is.EqualTo("updated"));
+            Assert.That(settings.Number, Is.EqualTo(34));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void CommandButtonsInvokeSynchronousAndAsyncDelegates()
     {
