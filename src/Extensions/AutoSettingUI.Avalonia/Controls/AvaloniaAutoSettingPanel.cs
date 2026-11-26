@@ -246,11 +246,11 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         Refresh();
 
         // Update control values for the changed property
-        if (sender != null && !string.IsNullOrEmpty(e.PropertyName))
+        if (sender != null)
         {
             foreach (var (control, propName, target, updateAction) in _valueControls)
             {
-                if (target == sender && propName == e.PropertyName)
+                if (ReferenceEquals(target, sender) && (string.IsNullOrEmpty(e.PropertyName) || propName == e.PropertyName))
                 {
                     var value = _accessor?.GetValue(target, propName);
                     updateAction(control, value);
@@ -897,7 +897,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     if (comboBox.SelectedItem is string selectedValue && _accessor != null)
                     {
                         var parsedValue = _accessor.GetEnumValue(prop.PropertyType, selectedValue);
-                        if (parsedValue != null)
+                        if (parsedValue != null && !Equals(_accessor.GetValue(target, prop.PropertyName), parsedValue))
                         {
                             _accessor.SetValue(target, prop.PropertyName, parsedValue);
                         }
@@ -905,6 +905,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 };
                 comboBox.SelectionChanged += selectionChanged;
                 _controlCleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
+                _valueControls.Add((comboBox, prop.PropertyName, target, (ctrl, value) =>
+                    ((ComboBox)ctrl).SelectedItem = value?.ToString()));
 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -926,10 +928,14 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 };
                 EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> checkedChanged = (s, e) =>
                 {
-                    _accessor?.SetValue(target, prop.PropertyName, toggleSwitch.IsChecked ?? false);
+                    var value = toggleSwitch.IsChecked ?? false;
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), value))
+                        _accessor.SetValue(target, prop.PropertyName, value);
                 };
                 toggleSwitch.IsCheckedChanged += checkedChanged;
                 _controlCleanup.Add(() => toggleSwitch.IsCheckedChanged -= checkedChanged);
+                _valueControls.Add((toggleSwitch, prop.PropertyName, target, (ctrl, value) =>
+                    ((ToggleSwitch)ctrl).IsChecked = value is bool flag && flag));
 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -1297,12 +1303,15 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
                 if (propType == typeof(string))
                 {
-                    _accessor?.SetValue(target, prop.PropertyName, textValue ?? "");
+                    var convertedValue = textValue ?? "";
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), convertedValue))
+                        _accessor.SetValue(target, prop.PropertyName, convertedValue);
                 }
                 else if (!string.IsNullOrEmpty(textValue))
                 {
                     var convertedValue = Convert.ChangeType(textValue, propType);
-                    _accessor?.SetValue(target, prop.PropertyName, convertedValue);
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), convertedValue))
+                        _accessor.SetValue(target, prop.PropertyName, convertedValue);
                 }
             }
             catch { /* Ignore conversion errors */ }

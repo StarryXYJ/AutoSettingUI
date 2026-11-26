@@ -8,6 +8,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using AutoSettingUI.Avalonia.Controls;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
@@ -41,6 +42,17 @@ public sealed class EnumSettings
     public SampleMode Mode { get; set; }
 }
 
+[SettingUI]
+public sealed class ObservableSettings : INotifyPropertyChanged
+{
+    private string _name = "Before";
+    private bool _enabled = true;
+    public string Name { get => _name; set { _name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+    public bool Enabled { get => _enabled; set { _enabled = value; PropertyChanged?.Invoke(this, new(nameof(Enabled))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void SetAll(string name, bool enabled) { _name = name; _enabled = enabled; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -57,6 +69,28 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void AvaloniaOrdinaryControlsFollowAllPropertiesNotification()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var target = new ObservableSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 400, Content = panel };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single();
+            var toggle = panel.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+            target.SetAll("After", false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(text.Text, Is.EqualTo("After"));
+            Assert.That(toggle.IsChecked, Is.False);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void AvaloniaAndUrsaEnumsWriteBack()
     {

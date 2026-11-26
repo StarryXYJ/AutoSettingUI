@@ -66,6 +66,24 @@ public sealed class EnumSettings
     public TestMode Mode { get; set; }
 }
 
+[SettingUI]
+public sealed class ObservableControls : INotifyPropertyChanged
+{
+    private string _name = "Before";
+    private bool _enabled = true;
+    private TestMode _mode;
+    public int Writes { get; private set; }
+    public string Name { get => _name; set { _name = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+    public bool Enabled { get => _enabled; set { _enabled = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Enabled))); } }
+    public TestMode Mode { get => _mode; set { _mode = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Mode))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void SetAll(string name, bool enabled, TestMode mode)
+    {
+        _name = name; _enabled = enabled; _mode = mode;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+}
+
 public sealed class LegacyEnumAccessor : IPropertyValueAccessor
 {
     private readonly ReflectionPropertyAccessor _inner = new();
@@ -117,6 +135,47 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void OrdinaryControlsFollowNamedAndAllPropertiesNotifications()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var target = new ObservableControls();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 500 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Before");
+            var toggle = panel.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+            var combo = panel.GetVisualDescendants().OfType<ComboBox>().Single();
+            target.Name = "Named";
+            target.Enabled = false;
+            target.Mode = TestMode.Second;
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(text.Text, Is.EqualTo("Named"));
+            Assert.That(toggle.IsChecked, Is.False);
+            Assert.That(combo.SelectedItem, Is.EqualTo(nameof(TestMode.Second)));
+            Assert.That(target.Writes, Is.EqualTo(3));
+            target.SetAll("All", true, TestMode.First);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(text.Text, Is.EqualTo("All"));
+            Assert.That(toggle.IsChecked, Is.True);
+            Assert.That(combo.SelectedItem, Is.EqualTo(nameof(TestMode.First)));
+            Assert.That(target.Writes, Is.EqualTo(3));
+            text.Text = "Edited";
+            toggle.IsChecked = false;
+            combo.SelectedItem = nameof(TestMode.Second);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(target.Name, Is.EqualTo("Edited"));
+            Assert.That(target.Enabled, Is.False);
+            Assert.That(target.Mode, Is.EqualTo(TestMode.Second));
+            Assert.That(target.Writes, Is.EqualTo(6));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void EnumBindingUsesLegacyCustomAccessor()
     {
