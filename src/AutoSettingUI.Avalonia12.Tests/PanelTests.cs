@@ -57,6 +57,21 @@ public sealed class InputSettings
 }
 
 [SettingUI]
+public sealed class DynamicSettings : INotifyPropertyChanged
+{
+    [Hide] public bool Locked { get; private set; }
+    [Hide] public bool ThrowOnCondition { get; set; }
+    [AutoSettingUI.Core.Attributes.ReadOnly(nameof(IsLocked))]
+    public string Name { get; set; } = "Dynamic";
+    [CommandCanExecute(nameof(CanRun))]
+    public Action Run { get; set; } = () => { };
+    public bool IsLocked() => ThrowOnCondition ? throw new InvalidOperationException("condition failed") : Locked;
+    public bool CanRun() => !Locked;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void SetLocked(bool value) { Locked = value; PropertyChanged?.Invoke(this, new(nameof(Locked))); }
+}
+
+[SettingUI]
 public sealed class NotifyingSettings : INotifyPropertyChanged
 {
     private int _samples = 7;
@@ -163,6 +178,36 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void DynamicStatesFollowCurrentTargetAfterReplacement()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var first = new DynamicSettings();
+        var second = new DynamicSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { first }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            first.SetLocked(true);
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().IsReadOnly, Is.True);
+            Assert.That(panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == "Run").IsEnabled, Is.False);
+            panel.Targets = new[] { second }; Dispatcher.UIThread.RunJobs();
+            first.SetLocked(false);
+            second.SetLocked(true);
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().IsReadOnly, Is.True);
+            Assert.That(panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == "Run").IsEnabled, Is.False);
+            second.SetLocked(false);
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().IsReadOnly, Is.False);
+            Assert.That(panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == "Run").IsEnabled, Is.True);
+            second.ThrowOnCondition = true;
+            Assert.Throws<System.Reflection.TargetInvocationException>(() => panel.Refresh());
+            second.ThrowOnCondition = false;
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void InvalidTextKeepsExistingWritebackRules()
     {
