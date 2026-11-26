@@ -505,15 +505,15 @@ public class WpfAutoSettingPanel : Control
         Refresh();
 
         // Update control values for the changed property
-        if (sender != null && !string.IsNullOrEmpty(e.PropertyName))
+        if (sender != null)
         {
-            var prop = sender.GetType().GetProperty(e.PropertyName);
-            var value = prop?.GetValue(sender);
-            
             foreach (var (control, propName, target, updateAction) in _valueControls)
             {
-                if (target == sender && propName == e.PropertyName)
+                if (ReferenceEquals(target, sender) && (string.IsNullOrEmpty(e.PropertyName) || propName == e.PropertyName))
                 {
+                    var value = PropertyAccessor is { } accessor
+                        ? accessor.GetValue(target, propName)
+                        : target.GetType().GetProperty(propName)?.GetValue(target);
                     updateAction(control, value);
                 }
             }

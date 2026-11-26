@@ -197,6 +197,8 @@ public class WpfControlFactory
         toggleButton.Checked += checkedHandler;
         toggleButton.Unchecked += uncheckedHandler;
         _cleanup.Add(() => { toggleButton.Checked -= checkedHandler; toggleButton.Unchecked -= uncheckedHandler; });
+        ValueControlCreated?.Invoke(toggleButton, prop.PropertyName, target, (ctrl, value) =>
+            ((System.Windows.Controls.Primitives.ToggleButton)ctrl).IsChecked = value is bool flag && flag);
 
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
         {
@@ -222,6 +224,8 @@ public class WpfControlFactory
         checkBox.Checked += checkedHandler;
         checkBox.Unchecked += uncheckedHandler;
         _cleanup.Add(() => { checkBox.Checked -= checkedHandler; checkBox.Unchecked -= uncheckedHandler; });
+        ValueControlCreated?.Invoke(checkBox, prop.PropertyName, target, (ctrl, value) =>
+            ((CheckBox)ctrl).IsChecked = value is bool flag && flag);
 
         // Track dynamic ReadOnly controls for refresh
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -552,6 +556,9 @@ public class WpfControlFactory
             _cleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
         }
 
+        ValueControlCreated?.Invoke(comboBox, prop.PropertyName, target, (ctrl, value) =>
+            ((ComboBox)ctrl).SelectedItem = value?.ToString());
+
         // Track dynamic ReadOnly controls for refresh
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
         {
@@ -736,6 +743,7 @@ public class WpfControlFactory
 
     private void SetValue(object target, string propertyName, object? value)
     {
+        if (Equals(GetValue(target, propertyName), value)) return;
         // Use the injected accessor if available (AOT-compatible path)
         if (_accessor != null)
         {

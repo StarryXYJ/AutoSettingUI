@@ -39,6 +39,21 @@ public sealed class LifetimeSettings : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged { add => _changed += value; remove => _changed -= value; }
 }
 
+[SettingUI]
+public sealed class ObservableSettings : INotifyPropertyChanged
+{
+    private string _name = "Before";
+    private bool _enabled = true;
+    private SampleMode _mode;
+    [Hide]
+    public int Writes { get; private set; }
+    public string Name { get => _name; set { _name = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+    public bool Enabled { get => _enabled; set { _enabled = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Enabled))); } }
+    public SampleMode Mode { get => _mode; set { _mode = value; Writes++; PropertyChanged?.Invoke(this, new(nameof(Mode))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void SetAll(string name, bool enabled, SampleMode mode) { _name = name; _enabled = enabled; _mode = mode; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -55,6 +70,38 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [Test, Apartment(ApartmentState.STA)]
+    public void OrdinaryControlsFollowNamedAndAllPropertiesNotifications()
+    {
+        var target = new ObservableSettings();
+        var panel = new WpfAutoSettingPanel { Targets = new ObservableCollection<object> { target } };
+        var window = new Window { Width = 400, Height = 500, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show(); PumpDispatcher();
+            var controls = Descendants(panel).ToArray();
+            var text = controls.OfType<TextBox>().Single();
+            var toggle = controls.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single(x => x.Content?.ToString() == "Enabled");
+            var combo = controls.OfType<ComboBox>().Single();
+            target.Name = "Named"; target.Enabled = false; target.Mode = SampleMode.Second; PumpDispatcher();
+            Assert.That(text.Text, Is.EqualTo("Named"));
+            Assert.That(toggle.IsChecked, Is.False);
+            Assert.That(combo.SelectedItem, Is.EqualTo(nameof(SampleMode.Second)));
+            Assert.That(target.Writes, Is.EqualTo(3));
+            target.SetAll("All", true, SampleMode.First); PumpDispatcher();
+            Assert.That(text.Text, Is.EqualTo("All"));
+            Assert.That(toggle.IsChecked, Is.True);
+            Assert.That(combo.SelectedItem, Is.EqualTo(nameof(SampleMode.First)));
+            Assert.That(target.Writes, Is.EqualTo(3));
+            text.Text = "Edited"; toggle.IsChecked = false; combo.SelectedItem = nameof(SampleMode.Second); PumpDispatcher();
+            Assert.That(target.Name, Is.EqualTo("Edited"));
+            Assert.That(target.Enabled, Is.False);
+            Assert.That(target.Mode, Is.EqualTo(SampleMode.Second));
+            Assert.That(target.Writes, Is.EqualTo(6));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [Test, Apartment(ApartmentState.STA)]
     public void ClearingTargetsRemovesFormAndSubscriptions()
     {
