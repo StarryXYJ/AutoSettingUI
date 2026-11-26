@@ -14,6 +14,9 @@ Ursa-themed Avalonia UI implementation for **AutoSettingUI** - Declarative setti
 For project-scoped or collectible settings, clear `Targets` before unloading the
 project load context. Release any project-owned descriptor provider, property
 accessor, and custom editor resources held by the host as well.
+Target `PropertyChanged` notifications may be raised on a background thread;
+the panel posts the UI update to the dispatcher. Mutate target collections on
+the UI thread.
 
 ## Documentation
 

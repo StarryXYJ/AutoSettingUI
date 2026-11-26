@@ -73,6 +73,27 @@ public sealed class Localizer : ILocalizationService
 public class LocalizationTests
 {
     [Test, Apartment(ApartmentState.STA)]
+    public void BackgroundPropertyChangesAreAppliedOnUiThread()
+    {
+        var target = new ObservableSettings();
+        var panel = new WpfAutoSettingPanel { Targets = new ObservableCollection<object> { target } };
+        var window = new Window { Width = 400, Height = 500, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show(); PumpDispatcher();
+            var text = Descendants(panel).OfType<TextBox>().Single();
+            Task.Run(() => target.Name = "Background").GetAwaiter().GetResult();
+            PumpDispatcher();
+            Assert.That(text.Text, Is.EqualTo("Background"));
+            Task.Run(() => target.Name = "Discarded").GetAwaiter().GetResult();
+            panel.Targets = null;
+            PumpDispatcher();
+            Assert.That(Descendants(panel).OfType<TextBox>(), Is.Empty);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [Test, Apartment(ApartmentState.STA)]
     public void RegisteredAndReflectionTargetsCanSharePanel()
     {
         var provider = new ReflectionSettingDescriptorProvider();

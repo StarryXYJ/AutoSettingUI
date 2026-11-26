@@ -508,6 +508,12 @@ public class WpfAutoSettingPanel : Control
 
     private void OnTargetPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnTargetPropertyChanged(sender, e));
+            return;
+        }
+        if (sender is not null && !_subscribedTargets.Any(target => ReferenceEquals(target, sender))) return;
         // Refresh commands and ReadOnly states when any property changes
         // This ensures UI updates when properties like Email or IsAdmin change
         Refresh();

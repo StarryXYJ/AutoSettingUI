@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Data;
 using Avalonia.Data.Core;
 using Avalonia.Data.Core.Plugins;
+using Avalonia.Threading;
 
 namespace AutoSettingUI.Internal;
 
@@ -39,6 +40,9 @@ internal sealed class TargetPropertyAccessor(WeakReference<object?> target, IPro
     private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == property.Name)
-            _listener?.Invoke(Value);
+        {
+            if (Dispatcher.UIThread.CheckAccess()) _listener?.Invoke(Value);
+            else Dispatcher.UIThread.Post(() => _listener?.Invoke(Value));
+        }
     }
 }

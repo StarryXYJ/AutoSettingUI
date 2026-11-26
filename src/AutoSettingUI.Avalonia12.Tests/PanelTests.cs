@@ -149,6 +149,32 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 public class PanelTests
 {
     [AvaloniaTest]
+    public void BackgroundPropertyChangesAreAppliedOnUiThread()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var textSettings = new ObservableControls();
+        var numericSettings = new NotifyingSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new object[] { textSettings, numericSettings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 500, Height = 700 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Before");
+            var number = panel.GetVisualDescendants().OfType<NumericUpDown>().Single();
+            Task.Run(() => { textSettings.Name = "Background"; numericSettings.Samples = 25; }).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(text.Text, Is.EqualTo("Background"));
+            Assert.That(number.Value, Is.EqualTo(25));
+            Task.Run(() => { textSettings.Name = "Discarded"; numericSettings.Samples = 30; }).GetAwaiter().GetResult();
+            panel.Targets = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<NumericUpDown>(), Is.Empty);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void RecycledCollectionEditorsWriteToTheirCurrentItems()
     {
         Application.Current!.Styles.Add(new FluentTheme());

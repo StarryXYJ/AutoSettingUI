@@ -92,6 +92,28 @@ public sealed class Localizer : ILocalizationService
 public class LocalizationTests
 {
     [AvaloniaTest]
+    public void BackgroundPropertyChangesUpdateAvaloniaAndUrsaOnUiThread()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        foreach (var assembly in new[] { "AutoSettingUI.Avalonia", "AutoSettingUI.Ursa" })
+            Application.Current.Styles.Add(new StyleInclude(new Uri($"avares://{assembly}/")) { Source = new Uri($"avares://{assembly}/Themes/Generic.axaml") });
+        var first = new ObservableSettings();
+        var second = new ObservableSettings();
+        var avalonia = new AvaloniaAutoSettingPanel { Targets = new[] { first }, ShowNavigation = false };
+        var ursa = new UrsaAutoSettingPanel { Targets = new[] { second }, ShowNavigation = false };
+        var window = new Window { Width = 600, Height = 700, Content = new StackPanel { Children = { avalonia, ursa } } };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            Task.Run(() => { first.Name = "First"; second.Name = "Second"; }).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(avalonia.GetVisualDescendants().OfType<TextBox>().Single().Text, Is.EqualTo("First"));
+            Assert.That(ursa.GetVisualDescendants().OfType<TextBox>().Single().Text, Is.EqualTo("Second"));
+        }
+        finally { avalonia.Targets = null; ursa.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void RemovedCollectionItemsAreReleasedByAvaloniaAndUrsa()
     {
         Application.Current!.Styles.Add(new FluentTheme());

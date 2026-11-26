@@ -245,6 +245,12 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     /// </summary>
     private void OnTargetPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnTargetPropertyChanged(sender, e));
+            return;
+        }
+        if (sender is not null && !_subscribedTargets.Any(target => ReferenceEquals(target, sender))) return;
         // Refresh all commands when any property changes
         Refresh();
 
