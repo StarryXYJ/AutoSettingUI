@@ -15,6 +15,8 @@ using AutoSettingUI.DynamicLocalization;
 using DynamicLocalization.Core;
 using DynamicLocalization.Core.Providers;
 using System.Globalization;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using NUnit.Framework;
 
 [assembly: AvaloniaTestApplication(typeof(AutoSettingUI.Avalonia12.Tests.TestApp))]
@@ -36,6 +38,24 @@ public sealed class TestSettings
     public int Samples { get; set; } = 16;
     [Title("Enabled"), CheckBox]
     public bool Enabled { get; set; } = true;
+}
+
+[SettingUI]
+public sealed class NotifyingSettings : INotifyPropertyChanged
+{
+    private int _samples = 7;
+    [NumericUpDown(Minimum = 1, Maximum = 128)]
+    public int Samples { get => _samples; set { _samples = value; PropertyChanged?.Invoke(this, new(nameof(Samples))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class CountingAccessor : IPropertyValueAccessor
+{
+    private readonly ReflectionPropertyAccessor _inner = new();
+    public int Writes { get; private set; }
+    public object? GetValue(object target, string propertyName) => _inner.GetValue(target, propertyName);
+    public void SetValue(object target, string propertyName, object? value) { Writes++; _inner.SetValue(target, propertyName, value); }
+    public object? GetEnumValue(string typeName, string value) => _inner.GetEnumValue(typeName, value);
 }
 
 [SettingUI]
@@ -76,6 +96,42 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void ReplacingAndClearingTargetsRebuildsTheForm()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var first = new NotifyingSettings();
+        var accessor = new CountingAccessor();
+        var targets = new ObservableCollection<object> { first };
+        var panel = new AvaloniaAutoSettingPanel { PropertyAccessor = accessor, Targets = targets, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var oldControl = panel.GetVisualDescendants().OfType<NumericUpDown>().Single();
+            var second = new NotifyingSettings { Samples = 11 };
+            targets[0] = second;
+            Dispatcher.UIThread.RunJobs();
+            var current = panel.GetVisualDescendants().OfType<NumericUpDown>().Single();
+            Assert.That(current.Value, Is.EqualTo(11));
+            current.Value = 12;
+            Assert.That(second.Samples, Is.EqualTo(12));
+            Assert.That(accessor.Writes, Is.GreaterThan(0));
+            oldControl.Value = 30;
+            Assert.That(first.Samples, Is.EqualTo(7));
+            second.Samples = 21;
+            Assert.That(current.Value, Is.EqualTo(21));
+            targets.Clear();
+            Dispatcher.UIThread.RunJobs();
+            current.Value = 40;
+            Assert.That(second.Samples, Is.EqualTo(21));
+            Assert.That(panel.GetVisualDescendants().OfType<NumericUpDown>(), Is.Empty);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTest]
     public void CustomLocalizationUpdatesAndUnsubscribes()
     {

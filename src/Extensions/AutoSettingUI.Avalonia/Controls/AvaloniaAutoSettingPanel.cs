@@ -31,12 +31,18 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     private global::Avalonia.Controls.TreeView? _navigationTree;
     private ISettingDescriptorProvider? _effectiveProvider;
     private IPropertyValueAccessor? _accessor;
+    private bool _ownsReflectionProvider;
+    private bool _ownsGeneratedProvider;
     private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, global::Avalonia.Controls.Control> _sectionControlMap = new();
     private IEnumerable? _previousTargets;
     private readonly List<DelegateCommand> _commands = new();
     private readonly List<INotifyPropertyChanged> _subscribedTargets = new();
+    private readonly List<Action> _controlCleanup = new();
+#if AVALONIA12
+    private readonly List<IDisposable> _targetBindings = new();
+#endif
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsReadOnlyGetter)> _readOnlyControls = new();
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsVisibleGetter)> _visibilityControls = new();
     private readonly List<(TextBlock TextBlock, string? ResourceKey, string FallbackText)> _localizedTextBlocks = new();
@@ -360,13 +366,36 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         if (change.Property == DescriptorProviderProperty && change.NewValue is ISettingDescriptorProvider provider)
         {
             _effectiveProvider = provider;
+            _ownsReflectionProvider = false;
+            _ownsGeneratedProvider = false;
             if (provider is IPropertyValueAccessor acc)
                 _accessor = acc;
+            BuildUI();
+        }
+        else if (change.Property == DescriptorProviderProperty && change.NewValue is null)
+        {
+            _effectiveProvider = null;
+            _ownsReflectionProvider = false;
+            _ownsGeneratedProvider = false;
+            _accessor = PropertyAccessor;
+            InitializeProvider();
             BuildUI();
         }
         else if (change.Property == PropertyAccessorProperty && change.NewValue is IPropertyValueAccessor injectedAcc)
         {
             _accessor = injectedAcc;
+            BuildUI();
+        }
+        else if (change.Property == PropertyAccessorProperty && change.NewValue is null)
+        {
+            _accessor = DescriptorProvider as IPropertyValueAccessor;
+            if (DescriptorProvider is null)
+            {
+                _effectiveProvider = null;
+                _ownsReflectionProvider = false;
+                _ownsGeneratedProvider = false;
+                InitializeProvider();
+            }
             BuildUI();
         }
         else if (change.Property == LocalizationServiceProperty)
@@ -398,6 +427,13 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             }
             _previousTargets = change.NewValue as IEnumerable;
             
+            if (_ownsReflectionProvider || _ownsGeneratedProvider)
+            {
+                if (_ownsGeneratedProvider) _accessor = PropertyAccessor;
+                _effectiveProvider = null;
+                _ownsReflectionProvider = false;
+                _ownsGeneratedProvider = false;
+            }
             InitializeProvider();
             BuildUI();
         }
@@ -405,13 +441,13 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     
     private void OnTargetsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.NewItems is not null && _effectiveProvider is ReflectionSettingDescriptorProvider reflProvider)
+        if (_ownsReflectionProvider || _ownsGeneratedProvider)
         {
-            foreach (var item in e.NewItems)
-            {
-                if (item is not null)
-                    reflProvider.RegisterType(item.GetType());
-            }
+            if (_ownsGeneratedProvider) _accessor = PropertyAccessor;
+            _effectiveProvider = null;
+            _ownsReflectionProvider = false;
+            _ownsGeneratedProvider = false;
+            InitializeProvider();
         }
 
         if (_formScrollViewer is not null)
@@ -420,7 +456,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
     private void InitializeProvider()
     {
-        if (_effectiveProvider is not null) return;
+        if (_effectiveProvider is not null || Targets is null || Targets is ICollection { Count: 0 }) return;
 
         // 1. Priority: Global AOT Registry (Zero-code AOT support)
         if (AutoSettingUI.Core.Registry.AotSettingRegistry.Provider != null)
@@ -443,6 +479,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             if (_accessor is ISettingDescriptorProvider genProvider)
             {
                 _effectiveProvider = genProvider;
+                _ownsGeneratedProvider = true;
                 return;
             }
         }
@@ -450,6 +487,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         // Fallback to reflection-based provider (non-AOT)
         var reflProvider = new ReflectionSettingDescriptorProvider();
         _effectiveProvider = reflProvider;
+        _ownsReflectionProvider = true;
         _accessor ??= new ReflectionPropertyAccessor();
 
         if (Targets is not null)
@@ -510,7 +548,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
     private void BuildUI()
     {
-        if (_effectiveProvider is null || Targets is null || _formScrollViewer is null) return;
+        if (_formScrollViewer is null) return;
 
         BuildForm();
         
@@ -524,7 +562,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
     private void BuildForm()
     {
-        if (_formScrollViewer is null || Targets is null) return;
+        if (_formScrollViewer is null) return;
 
         // Unsubscribe from old targets
         foreach (var target in _subscribedTargets)
@@ -532,6 +570,14 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             target.PropertyChanged -= OnTargetPropertyChanged;
         }
         _subscribedTargets.Clear();
+        foreach (var cleanup in _controlCleanup)
+            cleanup();
+        _controlCleanup.Clear();
+#if AVALONIA12
+        foreach (var binding in _targetBindings)
+            binding.Dispose();
+        _targetBindings.Clear();
+#endif
 
         // Clear previous data
         _formSections.Clear();
@@ -543,6 +589,12 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         _localizedTextBlocks.Clear();
         _localizedPlaceholders.Clear();
         _valueControls.Clear();
+
+        if (Targets is null || _effectiveProvider is null)
+        {
+            _formScrollViewer.Content = null;
+            return;
+        }
 
         var formPanel = new StackPanel
         {
@@ -792,8 +844,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                         System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.FlattenHierarchy);
                     if (propertyField?.GetValue(null) is AvaloniaProperty avaloniaProperty)
                     {
-                        control.Bind(avaloniaProperty,
-                            new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+                        BindTargetProperty(control, avaloniaProperty, prop, target);
                     }
                 }
             }
@@ -834,7 +885,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch,
                     IsEnabled = !isReadOnly
                 };
-                comboBox.SelectionChanged += (s, e) =>
+                EventHandler<SelectionChangedEventArgs> selectionChanged = (s, e) =>
                 {
                     if (comboBox.SelectedItem is string selectedValue && _accessor != null)
                     {
@@ -845,6 +896,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                         }
                     }
                 };
+                comboBox.SelectionChanged += selectionChanged;
+                _controlCleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -864,10 +917,12 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     Content = prop.DisplayName,
                     IsEnabled = !isReadOnly
                 };
-                toggleSwitch.IsCheckedChanged += (s, e) =>
+                EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> checkedChanged = (s, e) =>
                 {
                     _accessor?.SetValue(target, prop.PropertyName, toggleSwitch.IsChecked ?? false);
                 };
+                toggleSwitch.IsCheckedChanged += checkedChanged;
+                _controlCleanup.Add(() => toggleSwitch.IsCheckedChanged -= checkedChanged);
 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -925,13 +980,15 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         var delegateValue = _accessor?.GetValue(target, prop.PropertyName) as Delegate;
 
         // Use Click event instead of Command for better async support
-        button.Click += (s, e) =>
+        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) =>
         {
             if (delegateValue != null)
             {
                 delegateValue.DynamicInvoke();
             }
         };
+        button.Click += click;
+        _controlCleanup.Add(() => button.Click -= click);
 
         // Determine if button has dynamic CanExecute condition
         var hasCanExecuteCondition = !string.IsNullOrEmpty(prop.CanExecuteMethodName) ||
@@ -1245,9 +1302,10 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         }
 
         // Add validation if attributes exist
+        EventHandler<TextChangedEventArgs> textChanged;
         if (propertyInfo != null && AutoSettingUI.Avalonia.ControlLayoutHelper.GetValidations(propertyInfo).Length > 0)
         {
-            textBox.TextChanged += (s, e) =>
+            textChanged = (s, e) =>
             {
                 var newValue = textBox.Text;
                 if (AutoSettingUI.Avalonia.ControlLayoutHelper.ValidateAndUpdateVisual(textBox, newValue, propertyInfo, target))
@@ -1258,11 +1316,14 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         }
         else
         {
-            textBox.TextChanged += (s, e) =>
+            textChanged = (s, e) =>
             {
                 SetConvertedValue(textBox.Text);
             };
         }
+
+        textBox.TextChanged += textChanged;
+        _controlCleanup.Add(() => textBox.TextChanged -= textChanged);
 
         return textBox;
     }
@@ -1358,16 +1419,32 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             var selectedItemProp = target.GetType().GetProperty(prop.CollectionSelectedItemProperty);
             if (selectedItemProp != null)
             {
-                listBox.SelectionChanged += (s, e) =>
+                EventHandler<SelectionChangedEventArgs> selectedChanged = (s, e) =>
                 {
                     if (listBox.SelectedItem != null)
                     {
                         selectedItemProp.SetValue(target, listBox.SelectedItem);
                     }
                 };
+                listBox.SelectionChanged += selectedChanged;
+                _controlCleanup.Add(() => listBox.SelectionChanged -= selectedChanged);
             }
         }
 
+        _controlCleanup.Add(() =>
+        {
+            // Realized item presenters can outlive the removed list in the compositor.
+            var descendants = listBox.GetVisualDescendants().OfType<Control>().ToArray();
+            foreach (var descendant in descendants)
+            {
+                if (descendant.DataContext is { } data && collection?.Contains(data) == true)
+                    descendant.DataContext = null;
+                if (descendant is ContentPresenter presenter && presenter.Content is { } item && collection?.Contains(item) == true)
+                    presenter.Content = null;
+            }
+            listBox.ItemsSource = null;
+            listBox.ItemTemplate = null;
+        });
         if (elementType != null)
         {
             listBox.ItemTemplate = CreateCollectionItemTemplate(elementType, prop.CollectionAllowEditItems);
@@ -1399,7 +1476,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(addBtn, "Add item");
-            addBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> addBtnClick = (s, e) =>
             {
                 if (collection != null)
                 {
@@ -1451,6 +1528,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     catch { }
                 }
             };
+            addBtn.Click += addBtnClick;
+            _controlCleanup.Add(() => addBtn.Click -= addBtnClick);
             buttonPanel.Children.Add(addBtn);
         }
 
@@ -1471,7 +1550,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(removeBtn, "Remove selected item");
-            removeBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> removeBtnClick = (s, e) =>
             {
                 if (listBox.SelectedItem != null && collection != null)
                 {
@@ -1480,6 +1559,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            removeBtn.Click += removeBtnClick;
+            _controlCleanup.Add(() => removeBtn.Click -= removeBtnClick);
             buttonPanel.Children.Add(removeBtn);
         }
 
@@ -1500,7 +1581,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(upBtn, "Move up");
-            upBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> upBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index > 0 && collection != null)
@@ -1513,6 +1594,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            upBtn.Click += upBtnClick;
+            _controlCleanup.Add(() => upBtn.Click -= upBtnClick);
             buttonPanel.Children.Add(upBtn);
 
             var downBtn = new Button 
@@ -1529,7 +1612,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(downBtn, "Move down");
-            downBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> downBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index >= 0 && index < collection!.Count - 1)
@@ -1542,6 +1625,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            downBtn.Click += downBtnClick;
+            _controlCleanup.Add(() => downBtn.Click -= downBtnClick);
             buttonPanel.Children.Add(downBtn);
         }
 
@@ -1576,6 +1661,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
 
             // Complex types
             var panel = new StackPanel { Spacing = 5, Margin = new Thickness(5), DataContext = item };
+            _controlCleanup.Add(() => panel.DataContext = null);
             var props = elementType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(p => p.CanRead && p.CanWrite);
 
@@ -1592,13 +1678,21 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 if (p.PropertyType == typeof(bool))
                 {
                     var ts = new ToggleSwitch();
+#if AVALONIA12
+                    BindCollectionProperty(ts, ToggleSwitch.IsCheckedProperty, p, item);
+#else
                     ts.Bind(ToggleSwitch.IsCheckedProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
+#endif
                     editor = ts;
                 }
                 else
                 {
                     var tb = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+#if AVALONIA12
+                    BindCollectionProperty(tb, TextBox.TextProperty, p, item);
+#else
                     tb.Bind(TextBox.TextProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
+#endif
                     editor = tb;
                 }
 
@@ -1620,6 +1714,17 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             };
         }, true);
     }
+
+#if AVALONIA12
+    private void BindCollectionProperty(Control control, AvaloniaProperty property, PropertyInfo propertyInfo, object item)
+    {
+        var info = new global::Avalonia.Data.Core.ClrPropertyInfo(propertyInfo.Name,
+            propertyInfo.GetValue, propertyInfo.SetValue, propertyInfo.PropertyType);
+        var path = new CompiledBindingPathBuilder().Property(info, (reference, p) =>
+            new TargetPropertyAccessor(reference, p)).Build();
+        _targetBindings.Add(control.Bind(property, new CompiledBinding(path) { Source = item, Mode = BindingMode.TwoWay }));
+    }
+#endif
 
     #endregion
 
@@ -1773,11 +1878,25 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             
             if (propertyField?.GetValue(null) is AvaloniaProperty avaloniaProperty)
             {
-                control.Bind(avaloniaProperty, new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+                BindTargetProperty(control, avaloniaProperty, prop, target);
             }
         }
 
         return control;
+    }
+
+    private void BindTargetProperty(global::Avalonia.Controls.Control control, AvaloniaProperty property, Core.Models.PropertyDescriptor prop, object target)
+    {
+#if AVALONIA12
+        var info = new global::Avalonia.Data.Core.ClrPropertyInfo(prop.PropertyName,
+            o => _accessor?.GetValue(o, prop.PropertyName),
+            (o, value) => _accessor?.SetValue(o, prop.PropertyName, value), prop.PropertyType);
+        var path = new CompiledBindingPathBuilder().Property(info, (reference, propertyInfo) =>
+            new TargetPropertyAccessor(reference, propertyInfo)).Build();
+        _targetBindings.Add(control.Bind(property, new CompiledBinding(path) { Source = target, Mode = BindingMode.TwoWay }));
+#else
+        control.Bind(property, new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+#endif
     }
 
     private global::Avalonia.Controls.Control? TryCreateControlFromAttribute(Core.Models.PropertyDescriptor prop, object target)
