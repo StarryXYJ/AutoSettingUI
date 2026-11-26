@@ -40,7 +40,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, global::Avalonia.Controls.Control> _sectionControlMap = new();
     private IEnumerable? _previousTargets;
-    private readonly List<UrsaDelegateCommand> _commands = new();
     private readonly List<INotifyPropertyChanged> _subscribedTargets = new();
     private readonly List<Action> _controlCleanup = new();
     private readonly List<IDisposable> _targetBindings = new();
@@ -204,12 +203,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
     /// </summary>
     public void Refresh()
     {
-        // Raise CanExecuteChanged for all commands
-        foreach (var command in _commands)
-        {
-            command.RaiseCanExecuteChanged();
-        }
-
         // Update IsEnabled/IsReadOnly state for controls with dynamic conditions
         foreach (var (control, isReadOnlyGetter) in _readOnlyControls)
         {
@@ -598,7 +591,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
         // Clear previous data
         _navigationNodes.Clear();
         _sectionControlMap.Clear();
-        _commands.Clear();
         _readOnlyControls.Clear();
         _visibilityControls.Clear();
         _localizedTextBlocks.Clear();
@@ -2096,27 +2088,4 @@ public class UrsaAutoSettingPanel : TemplatedControl
     }
 
     #endregion
-}
-
-/// <summary>
-/// A simple delegate command implementation for button bindings.
-/// </summary>
-internal class UrsaDelegateCommand : global::System.Windows.Input.ICommand
-{
-    private readonly Action _execute;
-    private readonly Func<bool>? _canExecute;
-
-    public event EventHandler? CanExecuteChanged;
-
-    public UrsaDelegateCommand(Action execute, Func<bool>? canExecute = null)
-    {
-        _execute = execute ?? throw new ArgumentNullException(nameof(execute));
-        _canExecute = canExecute;
-    }
-
-    public bool CanExecute(object? parameter) => _canExecute?.Invoke() ?? true;
-
-    public void Execute(object? parameter) => _execute();
-
-    public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
