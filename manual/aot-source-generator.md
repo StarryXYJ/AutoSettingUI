@@ -1,6 +1,6 @@
 # AOT & Source Generator Guide
 
-`AutoSettingUI.Generator` is a **Roslyn Incremental Source Generator** that makes AutoSettingUI fully compatible with .NET Native AOT and IL trimming by eliminating all runtime reflection for descriptor lookup and property access.
+`AutoSettingUI.Generator` is a **Roslyn Incremental Source Generator** that generates descriptor lookup and property access code. Other UI paths still use reflection; Native AOT and trimming have not been verified for every control and scenario.
 
 ---
 
@@ -10,7 +10,7 @@ At build time, the generator:
 
 1. Finds every class in your project decorated with `[SettingUI]`.
 2. For each class, it generates:
-   - A `Register_<ClassName>()` method that builds a `SettingClassDescriptor` with literal values.
+   - A private registration method that builds a `SettingClassDescriptor` with literal values.
    - A `case "PropertyName": return instance.PropertyName;` branch in `GetValue`.
    - A `case "PropertyName": instance.PropertyName = (T)value!;` branch in `SetValue`.
 3. Emits a single file `GeneratedSettingProvider.g.cs` into your project.
@@ -21,16 +21,13 @@ The generated class implements **both** `ISettingDescriptorProvider` and `IPrope
 
 ## Referencing the Generator
 
-The generator is already wired in the `AutoSettingUI.Avalonia`, `AutoSettingUI.Ursa`, and `AutoSettingUI.WPF` project files:
+Add the generator as an analyzer to the project containing the settings classes, for example using the NuGet package:
 
 ```xml
-<ProjectReference
-    Include="..\AutoSettingUI.Generator\AutoSettingUI.Generator.csproj"
-    OutputItemType="Analyzer"
-    ReferenceOutputAssembly="false" />
+<PackageReference Include="AutoSettingUI.Generator" PrivateAssets="all" />
 ```
 
-In your consuming application project you need to add the same reference to your `.csproj`:
+Alternatively, reference the generator project directly:
 
 ```xml
 <ItemGroup>
@@ -55,9 +52,7 @@ var provider = new AutoSettingUI.Generated.GeneratedSettingProvider();
 panel.DescriptorProvider = provider;
 panel.PropertyAccessor   = provider;
 
-// WPF
-panel.DescriptorProvider = provider;
-// WpfControlFactory accepts IPropertyValueAccessor in future improvement (see improvements.md)
+// WPF uses the same DescriptorProvider and PropertyAccessor properties.
 ```
 
 ### 2. Set AOT flags in your App's `.csproj`
@@ -79,9 +74,9 @@ Even when using `GeneratedSettingProvider`, the following paths still use reflec
 | ------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `[ControlBinding]` custom controls    | Avalonia / Ursa / WPF panels | `Type.GetType()`, `GetMethod()`, `GetField()` are still used to instantiate and bind custom controls. |
 | `[ItemsSource]` resolution            | All panels                   | The items source is resolved via `Type.GetType()` + member lookup.                                    |
-| `WpfControlFactory.GetValue/SetValue` | `AutoSettingUI.WPF`          | Uses `PropertyInfo`. See [improvements.md](../improvements.md).                                       |
+| `ValueTask<T>` command results       | All panels                   | Uses reflection to obtain a `Task`; trimming and Native AOT have not been verified.                    |
 
-If your AOT scenario does not use custom control bindings or runtime items sources, the generated provider is sufficient for full AOT compilation.
+These examples do not cover every reflection path. Publish and test the actual application with its selected controls and inspect trimming warnings before relying on Native AOT.
 
 ---
 

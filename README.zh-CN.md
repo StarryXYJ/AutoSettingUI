@@ -14,7 +14,7 @@
 
 - 🎨 **多框架支持** — Avalonia、Ursa（Avalonia 主题）和 WPF
 - ✨ **特性驱动渲染** — 使用特性灵活自定义每个属性的渲染方式
-- ⚡ **AOT 兼容** — 增量 Roslyn 源生成器，完整支持 Native AOT 与裁剪发布
+- ⚡ **面向 AOT 的生成器** — 生成描述符和属性访问代码；部分 UI 路径仍使用反射
 - 🔄 **MVVM 支持** — 完美支持 CommunityToolkit.Mvvm `[ObservableProperty]`
 - 🌐 **国际化支持** — 支持自定义本地化服务，可选 DynamicLocalization 适配器
 - 🔌 **高度可扩展** — 可注入自定义 Provider 和 Accessor
@@ -144,15 +144,18 @@ public class MainViewModel
 
 ### 4. AOT 支持（可选）
 
-对于 Native AOT 或裁剪发布，生成器会自动使用。如需强制注册：
+在包含设置类的项目中引用生成器后，它会自动注册 provider；也可以显式注册实例：
 
 ```csharp
 using AutoSettingUI.Core.Registry;
 using AutoSettingUI.Generated;
 
-AotSettingRegistry.Provider = new GeneratedSettingProvider();
-AotSettingRegistry.Accessor = AotSettingRegistry.Provider;
+var provider = new GeneratedSettingProvider();
+AotSettingRegistry.RegisterProvider(provider, provider);
 ```
+
+部分 UI 路径仍使用反射；并非所有控件和场景都已验证 Native AOT 与裁剪发布，
+参见 [AOT 指南](manual/aot-source-generator.md)。
 
 ## 国际化（i18n）
 

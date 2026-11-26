@@ -14,7 +14,7 @@
 
 - 🎨 **Multi-framework** — Avalonia, Ursa (Avalonia), and WPF panels included
 - ✨ **Attribute-driven** — Decorate properties with attributes to customize rendering
-- ⚡ **AOT-compatible** — Incremental Roslyn Source Generator enables full Native AOT and trimming support
+- ⚡ **AOT-oriented generator** — Generates descriptor and property access code; some UI paths still use reflection
 - 🔄 **MVVM Support** — Works with CommunityToolkit.Mvvm `[ObservableProperty]`
 - 🌐 **i18n Support** — Use your own localization service, with optional DynamicLocalization adapter
 - 🔌 **Extensible** — Inject custom providers and accessors
@@ -147,15 +147,19 @@ public class MainViewModel
 
 ### 4. AOT Support (Optional)
 
-For Native AOT or trimming, the generator is picked up automatically. To force registration:
+Reference the generator in the project containing your settings classes. It registers
+its provider automatically; to register an instance explicitly:
 
 ```csharp
 using AutoSettingUI.Core.Registry;
 using AutoSettingUI.Generated;
 
-AotSettingRegistry.Provider = new GeneratedSettingProvider();
-AotSettingRegistry.Accessor = AotSettingRegistry.Provider;
+var provider = new GeneratedSettingProvider();
+AotSettingRegistry.RegisterProvider(provider, provider);
 ```
+
+Some UI paths still use reflection. Native AOT and trimming have not been verified
+for every control and scenario; see the [AOT guide](manual/aot-source-generator.md).
 
 ## Internationalization (i18n)
 
