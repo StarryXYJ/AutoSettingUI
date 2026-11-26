@@ -8,6 +8,8 @@ using System.Windows.Threading;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
+using AutoSettingUI.Core.Providers;
+using AutoSettingUI.Core.Registry;
 using AutoSettingUI.WPF.Controls;
 using NUnit.Framework;
 
@@ -70,6 +72,28 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [Test, Apartment(ApartmentState.STA)]
+    public void RegisteredAndReflectionTargetsCanSharePanel()
+    {
+        var provider = new ReflectionSettingDescriptorProvider();
+        provider.RegisterType(typeof(Settings));
+        AotSettingRegistry.RegisterProvider(provider, new ReflectionPropertyAccessor());
+        var first = new Settings { Name = "Registered" };
+        var second = new LifetimeSettings { Name = "Fallback" };
+        var panel = new WpfAutoSettingPanel { Targets = new ObservableCollection<object> { first, second } };
+        var window = new Window { Width = 400, Height = 700, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show(); PumpDispatcher();
+            var texts = Descendants(panel).OfType<TextBox>().ToArray();
+            texts.Single(x => x.Text == "Registered").Text = "First";
+            texts.Single(x => x.Text == "Fallback").Text = "Second";
+            Assert.That(first.Name, Is.EqualTo("First"));
+            Assert.That(second.Name, Is.EqualTo("Second"));
+        }
+        finally { panel.Targets = null; window.Close(); AotSettingRegistry.Clear(); }
+    }
+
     [Test, Apartment(ApartmentState.STA)]
     public void OrdinaryControlsFollowNamedAndAllPropertiesNotifications()
     {

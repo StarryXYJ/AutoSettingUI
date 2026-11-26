@@ -13,6 +13,8 @@ using AutoSettingUI.Avalonia.Controls;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
+using AutoSettingUI.Core.Providers;
+using AutoSettingUI.Core.Registry;
 using AutoSettingUI.Ursa.Controls;
 using NUnit.Framework;
 
@@ -79,6 +81,31 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void UrsaRendersRegisteredAndReflectionTargetsTogether()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Ursa/")) { Source = new Uri("avares://AutoSettingUI.Ursa/Themes/Generic.axaml") });
+        var provider = new ReflectionSettingDescriptorProvider();
+        provider.RegisterType(typeof(Settings));
+        AotSettingRegistry.RegisterProvider(provider, new ReflectionPropertyAccessor());
+        var first = new Settings { Name = "Registered" };
+        var second = new UrsaLifetimeSettings { Name = "Fallback" };
+        var panel = new UrsaAutoSettingPanel { Targets = new object[] { first, second }, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 700, Content = panel };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var texts = panel.GetVisualDescendants().OfType<TextBox>().ToArray();
+            texts.Single(x => x.Text == "Registered").Text = "First";
+            texts.Single(x => x.Text == "Fallback").Text = "Second";
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(first.Name, Is.EqualTo("First"));
+            Assert.That(second.Name, Is.EqualTo("Second"));
+        }
+        finally { panel.Targets = null; window.Close(); AotSettingRegistry.Clear(); }
+    }
+
     [AvaloniaTest]
     public void UrsaClearsAndRebuildsTargets()
     {

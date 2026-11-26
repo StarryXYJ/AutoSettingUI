@@ -21,6 +21,7 @@ using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
 using AutoSettingUI.Core.Providers;
 using AutoSettingUI.Internal;
+using AutoSettingUI.Extension.Shared;
 
 namespace AutoSettingUI.Ursa.Controls;
 
@@ -467,10 +468,12 @@ public class UrsaAutoSettingPanel : TemplatedControl
         if (_effectiveProvider is not null || Targets is null || Targets is ICollection { Count: 0 }) return;
 
         // 1. Priority: Global Aot Registry (Zero-code AOT support)
-        if (AutoSettingUI.Core.Registry.AotSettingRegistry.Provider != null)
+        if (AutoSettingUI.Core.Registry.AotSettingRegistry.Provider is { } registeredProvider &&
+            Targets.Cast<object?>().Any(target => target is not null && registeredProvider.HasDescriptor(target.GetType())))
         {
-            _effectiveProvider = AutoSettingUI.Core.Registry.AotSettingRegistry.Provider;
-            _accessor = AutoSettingUI.Core.Registry.AotSettingRegistry.Accessor;
+            var scoped = new FallbackSettingProvider(registeredProvider, AutoSettingUI.Core.Registry.AotSettingRegistry.Accessor, Targets);
+            _effectiveProvider = scoped;
+            _accessor = scoped;
             _usesRegistryProvider = true;
             return;
         }
@@ -484,10 +487,12 @@ public class UrsaAutoSettingPanel : TemplatedControl
 
         if (_accessor is null)
         {
-            _accessor = TryCreateGeneratedProvider();
+            _accessor = TryCreateGeneratedProvider(Targets);
             if (_accessor is ISettingDescriptorProvider genProvider)
             {
-                _effectiveProvider = genProvider;
+                var scoped = new FallbackSettingProvider(genProvider, _accessor, Targets);
+                _effectiveProvider = scoped;
+                _accessor = scoped;
                 _ownsGeneratedProvider = true;
                 return;
             }
@@ -513,12 +518,12 @@ public class UrsaAutoSettingPanel : TemplatedControl
     /// Tries to create the source-generated provider via reflection.
     /// This allows AOT-compatible usage without explicit reference to generated code.
     /// </summary>
-    private static IPropertyValueAccessor? TryCreateGeneratedProvider()
+    private static IPropertyValueAccessor? TryCreateGeneratedProvider(IEnumerable targets)
     {
         try
         {
             // Look for the generated provider in all loaded assemblies
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in targets.Cast<object?>().Where(x => x is not null).Select(x => x!.GetType().Assembly).Distinct())
             {
                 var providerType = assembly.GetType("AutoSettingUI.Generated.GeneratedSettingProvider");
                 if (providerType is not null)

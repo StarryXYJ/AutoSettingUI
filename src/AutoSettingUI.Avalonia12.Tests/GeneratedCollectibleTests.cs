@@ -16,6 +16,59 @@ namespace AutoSettingUI.Avalonia12.Tests;
 public class GeneratedCollectibleTests
 {
     [AvaloniaTest]
+    public void UnrelatedGeneratedProviderDoesNotHideReflectionSettings()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var generated = CreatePanel();
+        var settings = new TestSettings();
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { settings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single(x => x.Text == "Before");
+            text.Text = "After"; Dispatcher.UIThread.RunJobs();
+            Assert.That(settings.Name, Is.EqualTo("After"));
+            var weak = Close(generated);
+            Collect(weak);
+            Assert.That(weak.IsAlive, Is.False, "An unrelated open panel must not retain the generated provider.");
+        }
+        finally
+        {
+            panel.Targets = null; window.Close();
+            if (generated.Context is not null) Close(generated);
+            AotSettingRegistry.Clear();
+        }
+    }
+
+    [AvaloniaTest]
+    public void MixedGeneratedAndReflectionTargetsUseTheirOwnAccessors()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var generated = CreatePanel();
+        var settings = new TestSettings { Samples = 19 };
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { generated.Target!, settings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 500, Height = 900 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var numbers = panel.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+            numbers.Single(x => x.Value == 16).Value = 31;
+            numbers.Single(x => x.Value == 19).Value = 29;
+            Assert.That(generated.Target!.GetType().GetProperty("Samples")!.GetValue(generated.Target), Is.EqualTo(31));
+            Assert.That(settings.Samples, Is.EqualTo(29));
+        }
+        finally
+        {
+            panel.Targets = null; window.Close();
+            if (generated.Context is not null) Close(generated);
+            AotSettingRegistry.Clear();
+        }
+    }
+
+    [AvaloniaTest]
     public void GeneratedProviderUnregistersOnlyItsUnloadingContext()
     {
         Application.Current!.Styles.Add(new FluentTheme());

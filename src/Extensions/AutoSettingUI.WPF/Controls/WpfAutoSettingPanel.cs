@@ -7,6 +7,7 @@ using System.Windows.Media;
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
 using AutoSettingUI.Core.Providers;
+using AutoSettingUI.Extension.Shared;
 using AutoSettingUI.WPF.Factories;
 using PropertyChangedEventHandler = System.ComponentModel.PropertyChangedEventHandler;
 using PropertyChangedEventArgs = System.ComponentModel.PropertyChangedEventArgs;
@@ -162,12 +163,20 @@ public class WpfAutoSettingPanel : Control
     {
         if (_effectiveProvider is not null || Targets is null || Targets.Count == 0) return;
 
+        if (AutoSettingUI.Core.Registry.AotSettingRegistry.Provider is { } registeredProvider &&
+            Targets.Cast<object?>().Any(target => target is not null && registeredProvider.HasDescriptor(target.GetType())))
+        {
+            _effectiveProvider = new FallbackSettingProvider(registeredProvider, AutoSettingUI.Core.Registry.AotSettingRegistry.Accessor, Targets);
+            _ownsProvider = true;
+            return;
+        }
+
         // Try to use the source-generated provider first (AOT-compatible)
         // The generator creates AutoSettingUI.Generated.GeneratedSettingProvider
-        var generatedAccessor = TryCreateGeneratedProvider();
+        var generatedAccessor = TryCreateGeneratedProvider(Targets);
         if (generatedAccessor is not null)
         {
-            _effectiveProvider = generatedAccessor;
+            _effectiveProvider = new FallbackSettingProvider(generatedAccessor, generatedAccessor as IPropertyValueAccessor, Targets);
             _ownsProvider = true;
             return;
         }
@@ -193,12 +202,12 @@ public class WpfAutoSettingPanel : Control
     /// Tries to create the source-generated provider via reflection.
     /// This allows AOT-compatible usage without explicit reference to generated code.
     /// </summary>
-    private static ISettingDescriptorProvider? TryCreateGeneratedProvider()
+    private static ISettingDescriptorProvider? TryCreateGeneratedProvider(IEnumerable targets)
     {
         try
         {
             // Look for the generated provider in all loaded assemblies
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in targets.Cast<object?>().Where(x => x is not null).Select(x => x!.GetType().Assembly).Distinct())
             {
                 var providerType = assembly.GetType("AutoSettingUI.Generated.GeneratedSettingProvider");
                 if (providerType is not null)
@@ -593,7 +602,7 @@ public class WpfAutoSettingPanel : Control
             if (descriptor is null) continue;
 
             // Create factory with class descriptor for default factory support
-            var factory = new WpfControlFactory(descriptor, PropertyAccessor);
+            var factory = new WpfControlFactory(descriptor, PropertyAccessor ?? (_ownsProvider ? _effectiveProvider as IPropertyValueAccessor : null));
             _factories.Add(factory);
             factory.ReadOnlyControlCreated += OnReadOnlyControlCreated;
             factory.VisibilityControlCreated += OnVisibilityControlCreated;
