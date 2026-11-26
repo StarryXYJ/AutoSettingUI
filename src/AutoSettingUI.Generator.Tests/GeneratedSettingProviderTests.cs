@@ -992,6 +992,25 @@ public sealed class AotSettingRegistryTests
     }
 
     [Fact]
+    public void UnregisterProvider_PreservesUnrelatedLegacyProviderAndAccessor()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var registered = new MockSettingDescriptorProvider("Registered");
+            var legacy = new MockSettingDescriptorProvider("Legacy");
+            var accessor = new ReflectionPropertyAccessor();
+            AotSettingRegistry.RegisterProvider(registered);
+            AotSettingRegistry.Provider = legacy;
+            AotSettingRegistry.Accessor = accessor;
+            AotSettingRegistry.UnregisterProvider(registered);
+            Assert.Same(legacy, AotSettingRegistry.Provider);
+            Assert.Same(accessor, AotSettingRegistry.Accessor);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
     public void RegisterProvider_AddsProviderToList()
     {
         AotSettingRegistry.Clear();

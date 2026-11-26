@@ -12,5 +12,10 @@ the host must also release those references and any other project-owned objects.
 Custom control factories and collection editors are responsible for their own
 bindings, subscriptions, and cleanup.
 
+Providers registered through `AotSettingRegistry.RegisterProvider`, including
+source-generated providers, are removed when their collectible load context is
+explicitly unloaded. Hosts must still release project-owned references, including
+providers assigned directly to panel or legacy registry properties.
+
 See the [project documentation](https://github.com/StarryXYJ/AutoSettingUI)
 for usage.

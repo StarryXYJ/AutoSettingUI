@@ -1,5 +1,6 @@
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
+using System.Runtime.Loader;
 
 namespace AutoSettingUI.Core.Registry;
 
@@ -9,6 +10,7 @@ public static class AotSettingRegistry
     private static readonly List<IPropertyValueAccessor> _accessors = [];
     private static readonly Dictionary<ISettingDescriptorProvider, HashSet<IPropertyValueAccessor>> _providerAccessors = [];
     private static readonly HashSet<IPropertyValueAccessor> _standaloneAccessors = [];
+    private static readonly Dictionary<ISettingDescriptorProvider, (AssemblyLoadContext Context, Action<AssemblyLoadContext> Handler)> _unloadHandlers = [];
 
     private static ISettingDescriptorProvider? _legacyProvider;
     private static IPropertyValueAccessor? _legacyAccessor;
@@ -50,6 +52,14 @@ public static class AotSettingRegistry
             _providers.Add(provider);
         }
 
+        var context = AssemblyLoadContext.GetLoadContext(provider.GetType().Assembly);
+        if (context is { IsCollectible: true } && !_unloadHandlers.ContainsKey(provider))
+        {
+            Action<AssemblyLoadContext> handler = _ => UnregisterProvider(provider);
+            _unloadHandlers.Add(provider, (context, handler));
+            context.Unloading += handler;
+        }
+
         var associatedAccessor = accessor ?? provider as IPropertyValueAccessor;
         if (associatedAccessor != null)
         {
@@ -66,6 +76,8 @@ public static class AotSettingRegistry
 
     public static void UnregisterProvider(ISettingDescriptorProvider provider)
     {
+        if (_unloadHandlers.Remove(provider, out var registration))
+            registration.Context.Unloading -= registration.Handler;
         _providers.Remove(provider);
         if (_providerAccessors.Remove(provider, out var associated))
         {
@@ -76,14 +88,17 @@ public static class AotSettingRegistry
                     _accessors.Remove(accessor);
             }
         }
-        _legacyProvider = null;
-        _legacyAccessor = null;
+        if (Equals(_legacyProvider, provider))
+            _legacyProvider = null;
     }
 
     public static IReadOnlyList<ISettingDescriptorProvider> GetAllProviders() => _providers.AsReadOnly();
 
     public static void Clear()
     {
+        foreach (var registration in _unloadHandlers.Values)
+            registration.Context.Unloading -= registration.Handler;
+        _unloadHandlers.Clear();
         _providers.Clear();
         _accessors.Clear();
         _providerAccessors.Clear();

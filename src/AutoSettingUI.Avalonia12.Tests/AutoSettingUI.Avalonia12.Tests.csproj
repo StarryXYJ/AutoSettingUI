@@ -8,7 +8,9 @@
     </PropertyGroup>
     <ItemGroup>
         <Compile Remove="CollectibleFixture/**/*.cs" />
+        <Compile Remove="GeneratedCollectibleFixture/**/*.cs" />
         <ProjectReference Include="CollectibleFixture/CollectibleFixture.csproj" ReferenceOutputAssembly="false" />
+        <ProjectReference Include="GeneratedCollectibleFixture/GeneratedCollectibleFixture.csproj" ReferenceOutputAssembly="false" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
         <PackageReference Include="NUnit" Version="4.5.1" />
         <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
@@ -18,5 +20,6 @@
     </ItemGroup>
     <Target Name="CopyCollectibleFixture" AfterTargets="Build">
         <Copy SourceFiles="CollectibleFixture/bin/$(Configuration)/net10.0/CollectibleFixture.dll" DestinationFolder="$(OutDir)fixture" />
+        <Copy SourceFiles="GeneratedCollectibleFixture/bin/$(Configuration)/net10.0/GeneratedCollectibleFixture.dll" DestinationFolder="$(OutDir)fixture" />
     </Target>
 </Project>

@@ -33,6 +33,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     private IPropertyValueAccessor? _accessor;
     private bool _ownsReflectionProvider;
     private bool _ownsGeneratedProvider;
+    private bool _usesRegistryProvider;
     private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, global::Avalonia.Controls.Control> _sectionControlMap = new();
@@ -368,6 +369,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             _effectiveProvider = provider;
             _ownsReflectionProvider = false;
             _ownsGeneratedProvider = false;
+            _usesRegistryProvider = false;
             if (provider is IPropertyValueAccessor acc)
                 _accessor = acc;
             BuildUI();
@@ -377,6 +379,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             _effectiveProvider = null;
             _ownsReflectionProvider = false;
             _ownsGeneratedProvider = false;
+            _usesRegistryProvider = false;
             _accessor = PropertyAccessor;
             InitializeProvider();
             BuildUI();
@@ -394,6 +397,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
                 _effectiveProvider = null;
                 _ownsReflectionProvider = false;
                 _ownsGeneratedProvider = false;
+                _usesRegistryProvider = false;
                 InitializeProvider();
             }
             BuildUI();
@@ -427,12 +431,13 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             }
             _previousTargets = change.NewValue as IEnumerable;
             
-            if (_ownsReflectionProvider || _ownsGeneratedProvider)
+            if (_ownsReflectionProvider || _ownsGeneratedProvider || _usesRegistryProvider)
             {
-                if (_ownsGeneratedProvider) _accessor = PropertyAccessor;
+                if (_ownsGeneratedProvider || _usesRegistryProvider) _accessor = PropertyAccessor;
                 _effectiveProvider = null;
                 _ownsReflectionProvider = false;
                 _ownsGeneratedProvider = false;
+                _usesRegistryProvider = false;
             }
             InitializeProvider();
             BuildUI();
@@ -441,12 +446,13 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
     
     private void OnTargetsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_ownsReflectionProvider || _ownsGeneratedProvider)
+        if (_ownsReflectionProvider || _ownsGeneratedProvider || _usesRegistryProvider)
         {
-            if (_ownsGeneratedProvider) _accessor = PropertyAccessor;
+            if (_ownsGeneratedProvider || _usesRegistryProvider) _accessor = PropertyAccessor;
             _effectiveProvider = null;
             _ownsReflectionProvider = false;
             _ownsGeneratedProvider = false;
+            _usesRegistryProvider = false;
         }
         InitializeProvider();
 
@@ -463,6 +469,7 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
         {
             _effectiveProvider = AutoSettingUI.Core.Registry.AotSettingRegistry.Provider;
             _accessor = AutoSettingUI.Core.Registry.AotSettingRegistry.Accessor;
+            _usesRegistryProvider = true;
             return;
         }
 
