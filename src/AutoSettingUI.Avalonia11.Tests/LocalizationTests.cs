@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.Collections.ObjectModel;
 using AutoSettingUI.Avalonia.Controls;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
@@ -48,6 +49,34 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void EmptyAvaloniaTargetsCanBePopulatedAfterTemplateIsApplied()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/"))
+        {
+            Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml")
+        });
+        var targets = new ObservableCollection<object>();
+        var panel = new AvaloniaAutoSettingPanel { Targets = targets, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 400, Content = panel };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            targets.Add(new Settings { Name = "First" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().Text, Is.EqualTo("First"));
+            targets.Clear();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>(), Is.Empty);
+            targets.Add(new Settings { Name = "Second" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().Text, Is.EqualTo("Second"));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void AvaloniaAndUrsaPanelsUpdateAndDetach()
     {

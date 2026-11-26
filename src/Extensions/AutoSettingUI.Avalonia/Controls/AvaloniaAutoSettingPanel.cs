@@ -447,8 +447,8 @@ public class AvaloniaAutoSettingPanel : TemplatedControl
             _effectiveProvider = null;
             _ownsReflectionProvider = false;
             _ownsGeneratedProvider = false;
-            InitializeProvider();
         }
+        InitializeProvider();
 
         if (_formScrollViewer is not null)
             BuildUI();

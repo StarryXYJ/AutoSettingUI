@@ -97,6 +97,31 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 public class PanelTests
 {
     [AvaloniaTest]
+    public void EmptyTargetsCanBePopulatedAfterTemplateIsApplied()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var targets = new ObservableCollection<object>();
+        var panel = new AvaloniaAutoSettingPanel { Targets = targets, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            targets.Add(new NotifyingSettings());
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<NumericUpDown>().Single().Value, Is.EqualTo(7));
+            targets.Clear();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<NumericUpDown>(), Is.Empty);
+            targets.Add(new NotifyingSettings { Samples = 19 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<NumericUpDown>().Single().Value, Is.EqualTo(19));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void ReplacingAndClearingTargetsRebuildsTheForm()
     {
         Application.Current!.Styles.Add(new FluentTheme());
