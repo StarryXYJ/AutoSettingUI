@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Threading;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,6 +29,16 @@ public sealed class EnumSettings
     public SampleMode Mode { get; set; }
 }
 
+[SettingUI]
+public sealed class LifetimeSettings : INotifyPropertyChanged
+{
+    private PropertyChangedEventHandler? _changed;
+    public string Name { get; set; } = "Before";
+    [Hide]
+    public int SubscriberCount => _changed?.GetInvocationList().Length ?? 0;
+    public event PropertyChangedEventHandler? PropertyChanged { add => _changed += value; remove => _changed -= value; }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -44,6 +55,33 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [Test, Apartment(ApartmentState.STA)]
+    public void ClearingTargetsRemovesFormAndSubscriptions()
+    {
+        var target = new LifetimeSettings();
+        var targets = new ObservableCollection<object> { target };
+        var panel = new WpfAutoSettingPanel { Targets = targets };
+        var window = new Window { Width = 400, Height = 400, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show(); PumpDispatcher();
+            var oldText = Descendants(panel).OfType<TextBox>().Single();
+            Assert.That(target.SubscriberCount, Is.EqualTo(1));
+            targets.Clear(); PumpDispatcher();
+            Assert.That(target.SubscriberCount, Is.Zero);
+            Assert.That(Descendants(panel).OfType<TextBox>(), Is.Empty);
+            oldText.Text = "Stale"; PumpDispatcher();
+            Assert.That(target.Name, Is.EqualTo("Before"));
+            var next = new LifetimeSettings { Name = "Next" };
+            targets.Add(next); PumpDispatcher();
+            Assert.That(Descendants(panel).OfType<TextBox>().Single().Text, Is.EqualTo("Next"));
+            panel.Targets = null; PumpDispatcher();
+            Assert.That(next.SubscriberCount, Is.Zero);
+            Assert.That(Descendants(panel).OfType<TextBox>(), Is.Empty);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [Test, Apartment(ApartmentState.STA)]
     public void EnumSelectionWritesBack()
     {

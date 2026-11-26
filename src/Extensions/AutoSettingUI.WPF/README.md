@@ -11,6 +11,10 @@ WPF implementation for **AutoSettingUI** - Declarative settings UI controls for 
 <PackageReference Include="AutoSettingUI.WPF" />
 ```
 
+Clear `Targets` before discarding project-scoped settings. The panel releases
+its form and subscriptions, but WPF itself can retain loaded assemblies in
+process-wide XAML caches; collectible assembly unloading is not guaranteed.
+
 ## Documentation
 
 For full documentation, examples, and usage guides, visit the [GitHub repository](https://github.com/StarryXYJ/AutoSettingUI).

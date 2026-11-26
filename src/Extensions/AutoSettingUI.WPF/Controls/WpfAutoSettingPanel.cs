@@ -122,6 +122,7 @@ public class WpfAutoSettingPanel : Control
     private ScrollViewer? _formScrollViewer;
     private TreeView? _navigationTree;
     private ISettingDescriptorProvider? _effectiveProvider;
+    private bool _ownsProvider;
     private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, FrameworkElement> _sectionControlMap = new();
@@ -132,6 +133,7 @@ public class WpfAutoSettingPanel : Control
     private readonly List<(FrameworkElement Control, string? PlaceholderKey, string? PlaceholderFallback)> _localizedPlaceholders = new();
     private readonly List<(FrameworkElement Control, string PropertyName, object Target, Action<FrameworkElement, object?> UpdateAction)> _valueControls = new();
     private readonly HashSet<INotifyPropertyChanged> _subscribedTargets = new();
+    private readonly List<WpfControlFactory> _factories = new();
     private ILocalizationService? _localizationService;
     private bool _localizationAttached;
 
@@ -159,7 +161,7 @@ public class WpfAutoSettingPanel : Control
 
     private void InitializeProvider()
     {
-        if (_effectiveProvider is not null) return;
+        if (_effectiveProvider is not null || Targets is null || Targets.Count == 0) return;
 
         // Try to use the source-generated provider first (AOT-compatible)
         // The generator creates AutoSettingUI.Generated.GeneratedSettingProvider
@@ -167,11 +169,13 @@ public class WpfAutoSettingPanel : Control
         if (generatedAccessor is not null)
         {
             _effectiveProvider = generatedAccessor;
+            _ownsProvider = true;
             return;
         }
 
         // Fallback to reflection-based provider (non-AOT)
         _effectiveProvider = new ReflectionSettingDescriptorProvider();
+        _ownsProvider = true;
         
         // Register all target types
         if (Targets is not null)
@@ -232,6 +236,7 @@ public class WpfAutoSettingPanel : Control
                 newNotify.CollectionChanged += panel.OnTargetsCollectionChanged;
             }
             panel._previousTargets = e.NewValue as IEnumerable;
+            panel.ResetOwnedProvider();
             
             // Ensure provider is initialized
             panel.InitializeProvider();
@@ -260,29 +265,17 @@ public class WpfAutoSettingPanel : Control
     
     private void OnTargetsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // Unsubscribe from removed items
-        if (e.OldItems is not null)
+        UnsubscribeFromPropertyChangedEvents();
+        ResetOwnedProvider();
+        InitializeProvider();
+        if (Targets is not null)
         {
-            foreach (var item in e.OldItems)
+            foreach (var target in Targets)
             {
-                if (item is INotifyPropertyChanged notifyPropertyChanged && _subscribedTargets.Contains(notifyPropertyChanged))
+                if (target is not null)
                 {
-                    notifyPropertyChanged.PropertyChanged -= OnTargetPropertyChanged;
-                    _subscribedTargets.Remove(notifyPropertyChanged);
-                }
-            }
-        }
-        
-        // Register new types and subscribe to PropertyChanged events if items were added
-        if (e.NewItems is not null && _effectiveProvider is not null)
-        {
-            var provider = _effectiveProvider as ReflectionSettingDescriptorProvider;
-            foreach (var item in e.NewItems)
-            {
-                if (item is not null)
-                {
-                    provider?.RegisterType(item.GetType());
-                    SubscribeToPropertyChangedEvents(item);
+                    (_effectiveProvider as ReflectionSettingDescriptorProvider)?.RegisterType(target.GetType());
+                    SubscribeToPropertyChangedEvents(target);
                 }
             }
         }
@@ -294,12 +287,27 @@ public class WpfAutoSettingPanel : Control
         }
     }
 
+    private void ResetOwnedProvider()
+    {
+        if (!_ownsProvider) return;
+        _effectiveProvider = null;
+        _ownsProvider = false;
+    }
+
     private static void OnDescriptorProviderChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is WpfAutoSettingPanel panel && e.NewValue is ISettingDescriptorProvider provider)
         {
             panel._effectiveProvider = provider;
+            panel._ownsProvider = false;
             panel.BuildUI();
+        }
+        else if (d is WpfAutoSettingPanel cleared && e.NewValue is null)
+        {
+            cleared._effectiveProvider = null;
+            cleared._ownsProvider = false;
+            cleared.InitializeProvider();
+            cleared.BuildUI();
         }
     }
 
@@ -534,7 +542,10 @@ public class WpfAutoSettingPanel : Control
 
     private void BuildUI()
     {
-        if (_formScrollViewer is null || Targets is null || _effectiveProvider is null) return;
+        if (_formScrollViewer is null) return;
+
+        foreach (var factory in _factories) factory.Release();
+        _factories.Clear();
 
         // Clear previous data
         _formSections.Clear();
@@ -543,9 +554,16 @@ public class WpfAutoSettingPanel : Control
         _visibilityControls.Clear();
         _localizedTextBlocks.Clear();
         _localizedPlaceholders.Clear();
+        _valueControls.Clear();
         
         // Clear navigation nodes - do this before setting ItemsSource if not already set
         _navigationNodes.Clear();
+
+        if (Targets is null || _effectiveProvider is null)
+        {
+            _formScrollViewer.Content = null;
+            return;
+        }
         
         // Set ItemsSource once on first build
         if (_navigationTree is not null && _navigationTree.ItemsSource != _navigationNodes)
@@ -578,6 +596,7 @@ public class WpfAutoSettingPanel : Control
 
             // Create factory with class descriptor for default factory support
             var factory = new WpfControlFactory(descriptor, PropertyAccessor);
+            _factories.Add(factory);
             factory.ReadOnlyControlCreated += OnReadOnlyControlCreated;
             factory.VisibilityControlCreated += OnVisibilityControlCreated;
             factory.ValueControlCreated += OnValueControlCreated;

@@ -16,6 +16,13 @@ public class WpfControlFactory
 {
     private readonly SettingClassDescriptor? _classDescriptor;
     private readonly IPropertyValueAccessor? _accessor;
+    private readonly List<Action> _cleanup = new();
+
+    internal void Release()
+    {
+        foreach (var cleanup in _cleanup) cleanup();
+        _cleanup.Clear();
+    }
 
     /// <summary>
     /// Event raised when a control with dynamic read-only or CanExecute state is created.
@@ -185,8 +192,11 @@ public class WpfControlFactory
             Padding = new Thickness(10, 5, 10, 5)
         };
 
-        toggleButton.Checked += (s, e) => SetValue(target, prop.PropertyName, true);
-        toggleButton.Unchecked += (s, e) => SetValue(target, prop.PropertyName, false);
+        RoutedEventHandler checkedHandler = (s, e) => SetValue(target, prop.PropertyName, true);
+        RoutedEventHandler uncheckedHandler = (s, e) => SetValue(target, prop.PropertyName, false);
+        toggleButton.Checked += checkedHandler;
+        toggleButton.Unchecked += uncheckedHandler;
+        _cleanup.Add(() => { toggleButton.Checked -= checkedHandler; toggleButton.Unchecked -= uncheckedHandler; });
 
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
         {
@@ -207,8 +217,11 @@ public class WpfControlFactory
             IsEnabled = !isReadOnly
         };
 
-        checkBox.Checked += (s, e) => SetValue(target, prop.PropertyName, true);
-        checkBox.Unchecked += (s, e) => SetValue(target, prop.PropertyName, false);
+        RoutedEventHandler checkedHandler = (s, e) => SetValue(target, prop.PropertyName, true);
+        RoutedEventHandler uncheckedHandler = (s, e) => SetValue(target, prop.PropertyName, false);
+        checkBox.Checked += checkedHandler;
+        checkBox.Unchecked += uncheckedHandler;
+        _cleanup.Add(() => { checkBox.Checked -= checkedHandler; checkBox.Unchecked -= uncheckedHandler; });
 
         // Track dynamic ReadOnly controls for refresh
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -236,11 +249,13 @@ public class WpfControlFactory
                 IsEnabled = !isReadOnly
             };
 
-            slider.ValueChanged += (s, e) =>
+            RoutedPropertyChangedEventHandler<double> valueChanged = (s, e) =>
             {
                 var newValue = ConvertValue(e.NewValue, prop.PropertyTypeName);
                 SetValue(target, prop.PropertyName, newValue);
             };
+            slider.ValueChanged += valueChanged;
+            _cleanup.Add(() => slider.ValueChanged -= valueChanged);
 
             // Track dynamic ReadOnly controls for refresh
             if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -262,7 +277,7 @@ public class WpfControlFactory
 
             var (propertyInfo, _) = GetValidationInfo(target, prop.PropertyName);
 
-            textBox.LostFocus += (s, e) =>
+            RoutedEventHandler lostFocus = (s, e) =>
             {
                 if (double.TryParse(textBox.Text, out var num))
                 {
@@ -274,6 +289,8 @@ public class WpfControlFactory
                     }
                 }
             };
+            textBox.LostFocus += lostFocus;
+            _cleanup.Add(() => textBox.LostFocus -= lostFocus);
 
             // Track dynamic ReadOnly controls for refresh
             if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -313,10 +330,12 @@ public class WpfControlFactory
                 // If Mask=false, we would need to use a TextBox instead
             }
 
-            passwordBox.PasswordChanged += (s, e) =>
+            RoutedEventHandler passwordChanged = (s, e) =>
             {
                 SetValue(target, prop.PropertyName, passwordBox.Password);
             };
+            passwordBox.PasswordChanged += passwordChanged;
+            _cleanup.Add(() => passwordBox.PasswordChanged -= passwordChanged);
 
             // Track dynamic ReadOnly controls for refresh
             if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -343,10 +362,12 @@ public class WpfControlFactory
                 IsReadOnly = isReadOnly
             };
 
-            textBox.TextChanged += (s, e) =>
+            TextChangedEventHandler textChanged = (s, e) =>
             {
                 SetValue(target, prop.PropertyName, textBox.Text);
             };
+            textBox.TextChanged += textChanged;
+            _cleanup.Add(() => textBox.TextChanged -= textChanged);
 
             // Track dynamic ReadOnly controls for refresh
             if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -379,7 +400,7 @@ public class WpfControlFactory
                 tb.Text = val?.ToString() ?? "";
         });
 
-        textBox.TextChanged += (s, e) =>
+        TextChangedEventHandler textChanged = (s, e) =>
         {
             var newValue = textBox.Text;
             
@@ -388,6 +409,8 @@ public class WpfControlFactory
                 SetValue(target, prop.PropertyName, newValue);
             }
         };
+        textBox.TextChanged += textChanged;
+        _cleanup.Add(() => textBox.TextChanged -= textChanged);
 
         // Track dynamic ReadOnly controls for refresh
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -483,7 +506,7 @@ public class WpfControlFactory
                 comboBox.SelectedItem = currentValue.ToString();
             }
 
-            comboBox.SelectionChanged += (s, e) =>
+            SelectionChangedEventHandler selectionChanged = (s, e) =>
             {
                 if (comboBox.SelectedItem is string selectedName)
                 {
@@ -496,6 +519,8 @@ public class WpfControlFactory
                     }
                 }
             };
+            comboBox.SelectionChanged += selectionChanged;
+            _cleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
         }
         else
         {
@@ -515,7 +540,7 @@ public class WpfControlFactory
                 }
             }
 
-            comboBox.SelectionChanged += (s, e) =>
+            SelectionChangedEventHandler selectionChanged = (s, e) =>
             {
                 if (comboBox.SelectedItem is string selectedName && enumType.IsEnum)
                 {
@@ -523,6 +548,8 @@ public class WpfControlFactory
                     SetValue(target, prop.PropertyName, newValue);
                 }
             };
+            comboBox.SelectionChanged += selectionChanged;
+            _cleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
         }
 
         // Track dynamic ReadOnly controls for refresh
@@ -544,13 +571,15 @@ public class WpfControlFactory
             IsEnabled = !isReadOnly
         };
 
-        datePicker.SelectedDateChanged += (s, e) =>
+        EventHandler<SelectionChangedEventArgs> dateChanged = (s, e) =>
         {
             if (datePicker.SelectedDate.HasValue)
             {
                 SetValue(target, prop.PropertyName, datePicker.SelectedDate.Value);
             }
         };
+        datePicker.SelectedDateChanged += dateChanged;
+        _cleanup.Add(() => datePicker.SelectedDateChanged -= dateChanged);
 
         if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
         {
@@ -628,6 +657,7 @@ public class WpfControlFactory
                 {
                     var binding = new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay };
                     BindingOperations.SetBinding(control, dp, binding);
+                    _cleanup.Add(() => BindingOperations.ClearBinding(control, dp));
                 }
             }
             else if (string.IsNullOrEmpty(factoryMethodName))
@@ -686,6 +716,7 @@ public class WpfControlFactory
             {
                 var binding = new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay };
                 BindingOperations.SetBinding(control, dp, binding);
+                _cleanup.Add(() => BindingOperations.ClearBinding(control, dp));
             }
         }
     }
@@ -775,7 +806,9 @@ public class WpfControlFactory
         var delegateValue = GetValue(target, prop.PropertyName) as Delegate;
 
         // Use Click event instead of Command for simpler IsEnabled binding
-        button.Click += (s, e) => delegateValue?.DynamicInvoke();
+        RoutedEventHandler click = (s, e) => delegateValue?.DynamicInvoke();
+        button.Click += click;
+        _cleanup.Add(() => button.Click -= click);
 
         // Determine if button has dynamic CanExecute condition
         var hasCanExecuteCondition = !string.IsNullOrEmpty(prop.CanExecuteMethodName) ||
@@ -932,7 +965,7 @@ public class WpfControlFactory
             var selectedItemProp = target.GetType().GetProperty(prop.CollectionSelectedItemProperty);
             if (selectedItemProp != null)
             {
-                listBox.SelectionChanged += (s, e) =>
+                SelectionChangedEventHandler selectedChanged = (s, e) =>
                 {
                     if (listBox.SelectedItem != null)
                     {
@@ -946,8 +979,12 @@ public class WpfControlFactory
                         }
                     }
                 };
+                listBox.SelectionChanged += selectedChanged;
+                _cleanup.Add(() => listBox.SelectionChanged -= selectedChanged);
             }
         }
+
+        _cleanup.Add(() => { listBox.ItemsSource = null; listBox.ItemTemplate = null; });
 
         // Create DataTemplate based on element type
         if (elementType != null)
@@ -973,7 +1010,7 @@ public class WpfControlFactory
                 Margin = new Thickness(0, 0, 5, 0),
                 ToolTip = "Add item"
             };
-            addBtn.Click += (s, e) =>
+            RoutedEventHandler addBtnClick = (s, e) =>
             {
                 if (collection != null && !string.IsNullOrEmpty(prop.CollectionElementTypeName))
                 {
@@ -1028,6 +1065,8 @@ public class WpfControlFactory
                     }
                 }
             };
+            addBtn.Click += addBtnClick;
+            _cleanup.Add(() => addBtn.Click -= addBtnClick);
             buttonPanel.Children.Add(addBtn);
         }
 
@@ -1041,7 +1080,7 @@ public class WpfControlFactory
                 Margin = new Thickness(0, 0, 5, 0),
                 ToolTip = "Remove selected item"
             };
-            removeBtn.Click += (s, e) =>
+            RoutedEventHandler removeBtnClick = (s, e) =>
             {
                 if (listBox.SelectedItem != null && collection != null)
                 {
@@ -1049,6 +1088,8 @@ public class WpfControlFactory
                     listBox.Items.Refresh();
                 }
             };
+            removeBtn.Click += removeBtnClick;
+            _cleanup.Add(() => removeBtn.Click -= removeBtnClick);
             buttonPanel.Children.Add(removeBtn);
         }
 
@@ -1062,7 +1103,7 @@ public class WpfControlFactory
                 Margin = new Thickness(0, 0, 5, 0),
                 ToolTip = "Move up"
             };
-            upBtn.Click += (s, e) =>
+            RoutedEventHandler upBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index > 0 && collection != null)
@@ -1074,6 +1115,8 @@ public class WpfControlFactory
                     listBox.Items.Refresh();
                 }
             };
+            upBtn.Click += upBtnClick;
+            _cleanup.Add(() => upBtn.Click -= upBtnClick);
             buttonPanel.Children.Add(upBtn);
 
             // Move down button
@@ -1084,7 +1127,7 @@ public class WpfControlFactory
                 Margin = new Thickness(0, 0, 5, 0),
                 ToolTip = "Move down"
             };
-            downBtn.Click += (s, e) =>
+            RoutedEventHandler downBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index >= 0 && index < collection!.Count - 1)
@@ -1096,6 +1139,8 @@ public class WpfControlFactory
                     listBox.Items.Refresh();
                 }
             };
+            downBtn.Click += downBtnClick;
+            _cleanup.Add(() => downBtn.Click -= downBtnClick);
             buttonPanel.Children.Add(downBtn);
         }
 

@@ -8,9 +8,14 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Remove="CollectibleFixture/**/*.cs" />
+        <ProjectReference Include="CollectibleFixture/WpfCollectibleFixture.csproj" ReferenceOutputAssembly="false" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
         <PackageReference Include="NUnit" Version="4.5.1" />
         <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
         <ProjectReference Include="../Extensions/AutoSettingUI.WPF/AutoSettingUI.WPF.csproj" />
     </ItemGroup>
+    <Target Name="CopyCollectibleFixture" AfterTargets="Build">
+        <Copy SourceFiles="CollectibleFixture/bin/$(Configuration)/net10.0-windows/WpfCollectibleFixture.dll" DestinationFolder="$(OutDir)fixture" />
+    </Target>
 </Project>
