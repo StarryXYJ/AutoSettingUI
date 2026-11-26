@@ -13,6 +13,12 @@ Shared utilities and helpers for **AutoSettingUI** framework extensions. This pa
 
 > **Note:** This package is typically installed automatically as a dependency of the framework-specific packages.
 
+Delegate buttons observe `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` results.
+Async failures are written using `Debug.WriteLine` (which is omitted in builds
+without `DEBUG`); repeated clicks can execute concurrently. Use a task-returning
+delegate instead of `async void` when the failure must be observed. Handling
+`ValueTask<T>` uses reflection and has not been verified with trimming or Native AOT.
+
 ## Documentation
 
 For full documentation, examples, and usage guides, visit the [GitHub repository](https://github.com/StarryXYJ/AutoSettingUI).

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
+using AutoSettingUI.Extension.Shared;
 
 namespace AutoSettingUI.WPF.Factories;
 
@@ -814,7 +815,7 @@ public class WpfControlFactory
         var delegateValue = GetValue(target, prop.PropertyName) as Delegate;
 
         // Use Click event instead of Command for simpler IsEnabled binding
-        RoutedEventHandler click = (s, e) => delegateValue?.DynamicInvoke();
+        RoutedEventHandler click = (s, e) => DelegateCommandRunner.Execute(delegateValue);
         button.Click += click;
         _cleanup.Add(() => button.Click -= click);
 

@@ -42,6 +42,13 @@ public sealed class TestSettings
 }
 
 [SettingUI]
+public sealed class CommandSettings
+{
+    public Action Synchronous { get; set; } = null!;
+    public Func<Task> Asynchronous { get; set; } = null!;
+}
+
+[SettingUI]
 public sealed class NotifyingSettings : INotifyPropertyChanged
 {
     private int _samples = 7;
@@ -148,6 +155,31 @@ public sealed class TestDynamicProvider : ILocalizationProvider
 
 public class PanelTests
 {
+    [AvaloniaTest]
+    public void CommandButtonsInvokeSynchronousAndAsyncDelegates()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var calls = 0;
+        var pending = new TaskCompletionSource();
+        var settings = new CommandSettings { Synchronous = () => calls++, Asynchronous = () => { calls++; return pending.Task; } };
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { settings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var buttons = panel.GetVisualDescendants().OfType<Button>().ToArray();
+            buttons.Single(b => b.Content?.ToString() == nameof(CommandSettings.Synchronous)).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var asyncButton = buttons.Single(b => b.Content?.ToString() == nameof(CommandSettings.Asynchronous));
+            asyncButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            asyncButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(calls, Is.EqualTo(3));
+            pending.SetException(new InvalidOperationException("failure"));
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void BackgroundPropertyChangesAreAppliedOnUiThread()
     {

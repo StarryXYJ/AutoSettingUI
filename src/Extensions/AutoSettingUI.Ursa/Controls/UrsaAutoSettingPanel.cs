@@ -1000,13 +1000,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
         var delegateValue = _accessor?.GetValue(target, prop.PropertyName) as Delegate;
 
         // Use Click event instead of Command for better async support
-        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) =>
-        {
-            if (delegateValue != null)
-            {
-                delegateValue.DynamicInvoke();
-            }
-        };
+        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) => DelegateCommandRunner.Execute(delegateValue);
         button.Click += click;
         _controlCleanup.Add(() => button.Click -= click);
 
@@ -1026,61 +1020,6 @@ public class UrsaAutoSettingPanel : TemplatedControl
         }
 
         return button;
-    }
-
-    /// <summary>
-    /// Determines if a delegate is async (returns Task).
-    /// </summary>
-    private bool IsAsyncDelegate(Core.Models.PropertyDescriptor prop, Delegate? delegateValue)
-    {
-        if (delegateValue == null) return false;
-        
-        var method = delegateValue.Method;
-        return method.ReturnType == typeof(Task) || 
-               method.ReturnType == typeof(ValueTask) ||
-               (method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(Task<>));
-    }
-
-    /// <summary>
-    /// Executes a delegate, handling async delegates properly.
-    /// </summary>
-    private void ExecuteDelegate(Delegate? delegateValue, bool isAsync)
-    {
-        if (delegateValue == null) return;
-
-        if (isAsync)
-        {
-            // Execute async and handle exceptions
-            _ = ExecuteAsync(delegateValue);
-        }
-        else
-        {
-            delegateValue.DynamicInvoke();
-        }
-    }
-
-    /// <summary>
-    /// Executes an async delegate.
-    /// </summary>
-    private async Task ExecuteAsync(Delegate delegateValue)
-    {
-        try
-        {
-            var result = delegateValue.DynamicInvoke();
-            if (result is Task task)
-            {
-                await task;
-            }
-            else if (result is ValueTask valueTask)
-            {
-                await valueTask;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or handle exception
-            System.Diagnostics.Debug.WriteLine($"Async delegate error: {ex}");
-        }
     }
 
     /// <summary>
