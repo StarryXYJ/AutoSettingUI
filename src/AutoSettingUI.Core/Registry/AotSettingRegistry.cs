@@ -190,6 +190,8 @@ public static class AotSettingRegistry
 
         public object? GetValue(object target, string propertyName)
         {
+            if (TryFindAccessor(target.GetType(), out var selected))
+                return selected!.GetValue(target, propertyName);
             foreach (var accessor in _accessors)
             {
                 var value = accessor.GetValue(target, propertyName);
@@ -200,10 +202,32 @@ public static class AotSettingRegistry
 
         public void SetValue(object target, string propertyName, object? value)
         {
+            if (TryFindAccessor(target.GetType(), out var selected))
+            {
+                selected!.SetValue(target, propertyName, value);
+                return;
+            }
             foreach (var accessor in _accessors)
             {
                 accessor.SetValue(target, propertyName, value);
             }
+        }
+
+        private bool TryFindAccessor(Type targetType, out IPropertyValueAccessor? accessor)
+        {
+            foreach (var provider in _providers)
+            {
+                if (!provider.HasDescriptor(targetType) || !_providerAccessors.TryGetValue(provider, out var associated))
+                    continue;
+                foreach (var candidate in _accessors)
+                {
+                    if (!associated.Contains(candidate)) continue;
+                    accessor = candidate;
+                    return true;
+                }
+            }
+            accessor = null;
+            return false;
         }
 
         public object? GetEnumValue(string typeName, string value)

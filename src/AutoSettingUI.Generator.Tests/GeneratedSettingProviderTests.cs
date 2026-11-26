@@ -920,6 +920,72 @@ public class TestSettings
 public sealed class AotSettingRegistryTests
 {
     [Fact]
+    public void CompositeAccessorRoutesByTargetAndPreservesNullValues()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var firstProvider = new MockSettingDescriptorProvider(typeof(FirstRouteTarget).FullName!);
+            var secondProvider = new MockSettingDescriptorProvider(typeof(SecondRouteTarget).FullName!);
+            var firstAccessor = new StrictAccessor(typeof(FirstRouteTarget), null);
+            var secondAccessor = new StrictAccessor(typeof(SecondRouteTarget), "second");
+            AotSettingRegistry.RegisterProvider(firstProvider, firstAccessor);
+            AotSettingRegistry.RegisterProvider(secondProvider, secondAccessor);
+            var first = new FirstRouteTarget();
+            var second = new SecondRouteTarget();
+            var composite = AotSettingRegistry.Accessor!;
+            Assert.Null(composite.GetValue(first, "Value"));
+            Assert.Equal("second", composite.GetValue(second, "Value"));
+            composite.SetValue(first, "Value", "updated");
+            Assert.Equal(1, firstAccessor.Writes);
+            Assert.Equal(0, secondAccessor.Writes);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
+    public void CompositeAccessorUsesFirstMatchingProviderAndFallsBackAfterUnregister()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var firstProvider = new MockSettingDescriptorProvider(typeof(FirstRouteTarget).FullName!);
+            var secondProvider = new MockSettingDescriptorProvider(typeof(FirstRouteTarget).FullName!);
+            var firstAccessor = new StrictAccessor(typeof(FirstRouteTarget), "first");
+            var secondAccessor = new StrictAccessor(typeof(FirstRouteTarget), "second");
+            AotSettingRegistry.RegisterProvider(firstProvider, firstAccessor);
+            AotSettingRegistry.RegisterProvider(secondProvider, secondAccessor);
+            var target = new FirstRouteTarget();
+            Assert.Equal("first", AotSettingRegistry.Accessor!.GetValue(target, "Value"));
+            AotSettingRegistry.Accessor!.SetValue(target, "Value", "x");
+            Assert.Equal(1, firstAccessor.Writes);
+            Assert.Equal(0, secondAccessor.Writes);
+            AotSettingRegistry.UnregisterProvider(firstProvider);
+            Assert.Equal("second", AotSettingRegistry.Accessor!.GetValue(target, "Value"));
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    private sealed class FirstRouteTarget { }
+    private sealed class SecondRouteTarget { }
+
+    private sealed class StrictAccessor(Type targetType, object? initialValue) : IPropertyValueAccessor
+    {
+        public int Writes { get; private set; }
+        public object? GetValue(object target, string propertyName)
+        {
+            if (target.GetType() != targetType) throw new InvalidOperationException("Wrong target");
+            return initialValue;
+        }
+        public void SetValue(object target, string propertyName, object? value)
+        {
+            if (target.GetType() != targetType) throw new InvalidOperationException("Wrong target");
+            Writes++;
+        }
+        public object? GetEnumValue(string typeName, string value) => null;
+    }
+
+    [Fact]
     public void ReflectionAccessor_ResolvesKnownEnumTypeAndRejectsInvalidNames()
     {
         IPropertyValueAccessor accessor = new ReflectionPropertyAccessor();
