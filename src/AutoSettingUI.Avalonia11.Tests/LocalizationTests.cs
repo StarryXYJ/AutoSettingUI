@@ -53,6 +53,16 @@ public sealed class ObservableSettings : INotifyPropertyChanged
     public void SetAll(string name, bool enabled) { _name = name; _enabled = enabled; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); }
 }
 
+[SettingUI]
+public sealed class UrsaLifetimeSettings : INotifyPropertyChanged
+{
+    private PropertyChangedEventHandler? _changed;
+    public string Name { get; set; } = "Before";
+    [Hide]
+    public int SubscriberCount => _changed?.GetInvocationList().Length ?? 0;
+    public event PropertyChangedEventHandler? PropertyChanged { add => _changed += value; remove => _changed -= value; }
+}
+
 public sealed class Localizer : ILocalizationService
 {
     private EventHandler? _changed;
@@ -70,12 +80,68 @@ public sealed class Localizer : ILocalizationService
 public class LocalizationTests
 {
     [AvaloniaTest]
+    public void UrsaClearsAndRebuildsTargets()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Ursa/")) { Source = new Uri("avares://AutoSettingUI.Ursa/Themes/Generic.axaml") });
+        var first = new UrsaLifetimeSettings();
+        var targets = new ObservableCollection<object> { first };
+        var panel = new UrsaAutoSettingPanel { Targets = targets, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 400, Content = panel };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var oldText = panel.GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.That(first.SubscriberCount, Is.EqualTo(1));
+            targets.Clear();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(first.SubscriberCount, Is.Zero);
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>(), Is.Empty);
+            oldText.Text = "Stale";
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(first.Name, Is.EqualTo("Before"));
+            var next = new UrsaLifetimeSettings { Name = "Next" };
+            targets.Add(next);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>().Single().Text, Is.EqualTo("Next"));
+            panel.Targets = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(next.SubscriberCount, Is.Zero);
+            Assert.That(panel.GetVisualDescendants().OfType<TextBox>(), Is.Empty);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void AvaloniaOrdinaryControlsFollowAllPropertiesNotification()
     {
         Application.Current!.Styles.Add(new FluentTheme());
         Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
         var target = new ObservableSettings();
         var panel = new AvaloniaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 400, Content = panel };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var text = panel.GetVisualDescendants().OfType<TextBox>().Single();
+            var toggle = panel.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+            target.SetAll("After", false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(text.Text, Is.EqualTo("After"));
+            Assert.That(toggle.IsChecked, Is.False);
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void UrsaOrdinaryControlsFollowAllPropertiesNotification()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Ursa/")) { Source = new Uri("avares://AutoSettingUI.Ursa/Themes/Generic.axaml") });
+        var target = new ObservableSettings();
+        var panel = new UrsaAutoSettingPanel { Targets = new[] { target }, ShowNavigation = false };
         var window = new Window { Width = 400, Height = 400, Content = panel };
         try
         {

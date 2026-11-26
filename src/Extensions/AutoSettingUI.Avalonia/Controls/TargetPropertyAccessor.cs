@@ -1,10 +1,9 @@
-#if AVALONIA12
 using System.ComponentModel;
 using Avalonia.Data;
 using Avalonia.Data.Core;
 using Avalonia.Data.Core.Plugins;
 
-namespace AutoSettingUI.Avalonia.Controls;
+namespace AutoSettingUI.Internal;
 
 // A compiled path avoids Avalonia's global reflection plugin caches, which retain collectible types.
 internal sealed class TargetPropertyAccessor(WeakReference<object?> target, IPropertyInfo property) : IPropertyAccessor
@@ -43,4 +42,3 @@ internal sealed class TargetPropertyAccessor(WeakReference<object?> target, IPro
             _listener?.Invoke(Value);
     }
 }
-#endif

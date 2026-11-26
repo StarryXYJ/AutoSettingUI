@@ -36,6 +36,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="../AutoSettingUI.Avalonia/Controls/TargetPropertyAccessor.cs" Link="Controls/TargetPropertyAccessor.cs" />
         <ProjectReference Include="..\..\AutoSettingUI.Core\AutoSettingUI.Core.csproj" />
         <ProjectReference Include="..\AutoSettingUI.Extension.Shared\AutoSettingUI.Extension.Shared.csproj" />
     </ItemGroup>

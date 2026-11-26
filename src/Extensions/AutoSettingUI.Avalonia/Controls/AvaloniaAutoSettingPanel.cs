@@ -19,6 +19,7 @@ using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
 using AutoSettingUI.Core.Providers;
 using AutoSettingUI.Avalonia;
+using AutoSettingUI.Internal;
 
 namespace AutoSettingUI.Avalonia.Controls;
 

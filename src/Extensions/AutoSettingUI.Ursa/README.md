@@ -11,6 +11,10 @@ Ursa-themed Avalonia UI implementation for **AutoSettingUI** - Declarative setti
 <PackageReference Include="AutoSettingUI.Ursa" />
 ```
 
+For project-scoped or collectible settings, clear `Targets` before unloading the
+project load context. Release any project-owned descriptor provider, property
+accessor, and custom editor resources held by the host as well.
+
 ## Documentation
 
 For full documentation, examples, and usage guides, visit the [GitHub repository](https://github.com/StarryXYJ/AutoSettingUI).

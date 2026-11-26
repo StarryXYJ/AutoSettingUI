@@ -5,18 +5,22 @@ using System.ComponentModel;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Markup.Xaml.MarkupExtensions.CompiledBindings;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using AutoSettingUI.Core.Attributes;
 using AutoSettingUI.Core.Interfaces;
 using AutoSettingUI.Core.Models;
 using AutoSettingUI.Core.Providers;
+using AutoSettingUI.Internal;
 
 namespace AutoSettingUI.Ursa.Controls;
 
@@ -29,12 +33,17 @@ public class UrsaAutoSettingPanel : TemplatedControl
     private global::Avalonia.Controls.TreeView? _navigationTree;
     private ISettingDescriptorProvider? _effectiveProvider;
     private IPropertyValueAccessor? _accessor;
+    private bool _ownsReflectionProvider;
+    private bool _ownsGeneratedProvider;
+    private bool _usesRegistryProvider;
     private readonly List<FormSection> _formSections = new();
     private readonly ObservableCollection<NavigationNode> _navigationNodes = new();
     private readonly Dictionary<string, global::Avalonia.Controls.Control> _sectionControlMap = new();
     private IEnumerable? _previousTargets;
     private readonly List<UrsaDelegateCommand> _commands = new();
     private readonly List<INotifyPropertyChanged> _subscribedTargets = new();
+    private readonly List<Action> _controlCleanup = new();
+    private readonly List<IDisposable> _targetBindings = new();
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsReadOnlyGetter)> _readOnlyControls = new();
     private readonly List<(global::Avalonia.Controls.Control Control, Func<bool> IsVisibleGetter)> _visibilityControls = new();
     private readonly List<(TextBlock TextBlock, string? ResourceKey, string FallbackText)> _localizedTextBlocks = new();
@@ -256,11 +265,11 @@ public class UrsaAutoSettingPanel : TemplatedControl
         Refresh();
 
         // Update control values for the changed property
-        if (sender != null && !string.IsNullOrEmpty(e.PropertyName))
+        if (sender != null)
         {
             foreach (var (control, propName, target, updateAction) in _valueControls)
             {
-                if (target == sender && propName == e.PropertyName)
+                if (ReferenceEquals(target, sender) && (string.IsNullOrEmpty(e.PropertyName) || propName == e.PropertyName))
                 {
                     var value = _accessor?.GetValue(target, propName);
                     updateAction(control, value);
@@ -373,13 +382,33 @@ public class UrsaAutoSettingPanel : TemplatedControl
         if (change.Property == DescriptorProviderProperty && change.NewValue is ISettingDescriptorProvider provider)
         {
             _effectiveProvider = provider;
+            _ownsReflectionProvider = _ownsGeneratedProvider = _usesRegistryProvider = false;
             if (provider is IPropertyValueAccessor acc)
                 _accessor = acc;
+            BuildUI();
+        }
+        else if (change.Property == DescriptorProviderProperty && change.NewValue is null)
+        {
+            _effectiveProvider = null;
+            _ownsReflectionProvider = _ownsGeneratedProvider = _usesRegistryProvider = false;
+            _accessor = PropertyAccessor;
+            InitializeProvider();
             BuildUI();
         }
         else if (change.Property == PropertyAccessorProperty && change.NewValue is IPropertyValueAccessor injectedAcc)
         {
             _accessor = injectedAcc;
+            BuildUI();
+        }
+        else if (change.Property == PropertyAccessorProperty && change.NewValue is null)
+        {
+            _accessor = DescriptorProvider as IPropertyValueAccessor;
+            if (DescriptorProvider is null)
+            {
+                _effectiveProvider = null;
+                _ownsReflectionProvider = _ownsGeneratedProvider = _usesRegistryProvider = false;
+                InitializeProvider();
+            }
             BuildUI();
         }
         else if (change.Property == LocalizationServiceProperty)
@@ -410,6 +439,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 newNotify.CollectionChanged += OnTargetsCollectionChanged;
             }
             _previousTargets = change.NewValue as IEnumerable;
+            ResetOwnedProvider();
             
             InitializeProvider();
             BuildUI();
@@ -418,28 +448,31 @@ public class UrsaAutoSettingPanel : TemplatedControl
     
     private void OnTargetsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.NewItems is not null && _effectiveProvider is ReflectionSettingDescriptorProvider reflProvider)
-        {
-            foreach (var item in e.NewItems)
-            {
-                if (item is not null)
-                    reflProvider.RegisterType(item.GetType());
-            }
-        }
+        ResetOwnedProvider();
+        InitializeProvider();
 
         if (_formScrollViewer is not null)
             BuildUI();
     }
 
+    private void ResetOwnedProvider()
+    {
+        if (!_ownsReflectionProvider && !_ownsGeneratedProvider && !_usesRegistryProvider) return;
+        if (_ownsGeneratedProvider || _usesRegistryProvider) _accessor = PropertyAccessor;
+        _effectiveProvider = null;
+        _ownsReflectionProvider = _ownsGeneratedProvider = _usesRegistryProvider = false;
+    }
+
     private void InitializeProvider()
     {
-        if (_effectiveProvider is not null) return;
+        if (_effectiveProvider is not null || Targets is null || Targets is ICollection { Count: 0 }) return;
 
         // 1. Priority: Global Aot Registry (Zero-code AOT support)
         if (AutoSettingUI.Core.Registry.AotSettingRegistry.Provider != null)
         {
             _effectiveProvider = AutoSettingUI.Core.Registry.AotSettingRegistry.Provider;
             _accessor = AutoSettingUI.Core.Registry.AotSettingRegistry.Accessor;
+            _usesRegistryProvider = true;
             return;
         }
 
@@ -456,6 +489,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
             if (_accessor is ISettingDescriptorProvider genProvider)
             {
                 _effectiveProvider = genProvider;
+                _ownsGeneratedProvider = true;
                 return;
             }
         }
@@ -463,6 +497,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
         // Fallback to reflection-based provider (non-AOT)
         var reflProvider = new ReflectionSettingDescriptorProvider();
         _effectiveProvider = reflProvider;
+        _ownsReflectionProvider = true;
         _accessor ??= new ReflectionPropertyAccessor();
 
         if (Targets is not null)
@@ -523,7 +558,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
 
     private void BuildUI()
     {
-        if (_effectiveProvider is null || Targets is null || _formScrollViewer is null) return;
+        if (_formScrollViewer is null) return;
 
         BuildForm();
         
@@ -537,7 +572,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
 
     private void BuildForm()
     {
-        if (_formScrollViewer is null || Targets is null) return;
+        if (_formScrollViewer is null) return;
 
         // Unsubscribe from old targets
         foreach (var target in _subscribedTargets)
@@ -545,6 +580,10 @@ public class UrsaAutoSettingPanel : TemplatedControl
             target.PropertyChanged -= OnTargetPropertyChanged;
         }
         _subscribedTargets.Clear();
+        foreach (var cleanup in _controlCleanup) cleanup();
+        _controlCleanup.Clear();
+        foreach (var binding in _targetBindings) binding.Dispose();
+        _targetBindings.Clear();
 
         // Clear previous data
         _formSections.Clear();
@@ -556,6 +595,12 @@ public class UrsaAutoSettingPanel : TemplatedControl
         _localizedTextBlocks.Clear();
         _localizedPlaceholders.Clear();
         _valueControls.Clear();
+
+        if (Targets is null || _effectiveProvider is null)
+        {
+            _formScrollViewer.Content = null;
+            return;
+        }
 
         var formPanel = new StackPanel
         {
@@ -806,8 +851,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                         prop.CustomControlBindingProperty + "Property",
                         System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.FlattenHierarchy);
                     if (propertyField?.GetValue(null) is AvaloniaProperty avaloniaProperty)
-                        control.Bind(avaloniaProperty,
-                            new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+                        BindTargetProperty(control, avaloniaProperty, prop, target);
                 }
             }
         }
@@ -847,17 +891,21 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch,
                     IsEnabled = !isReadOnly
                 };
-                comboBox.SelectionChanged += (s, e) =>
+                EventHandler<SelectionChangedEventArgs> selectionChanged = (s, e) =>
                 {
                     if (comboBox.SelectedItem is string selectedValue && _accessor != null)
                     {
                         var parsedValue = _accessor.GetEnumValue(prop.PropertyType, selectedValue);
-                        if (parsedValue != null)
+                        if (parsedValue != null && !Equals(_accessor.GetValue(target, prop.PropertyName), parsedValue))
                         {
                             _accessor.SetValue(target, prop.PropertyName, parsedValue);
                         }
                     }
                 };
+                comboBox.SelectionChanged += selectionChanged;
+                _controlCleanup.Add(() => comboBox.SelectionChanged -= selectionChanged);
+                _valueControls.Add((comboBox, prop.PropertyName, target, (ctrl, value) =>
+                    ((ComboBox)ctrl).SelectedItem = value?.ToString()));
 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -877,10 +925,16 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     //Content = prop.DisplayName,
                     IsEnabled = !isReadOnly
                 };
-                toggleSwitch.IsCheckedChanged += (s, e) =>
+                EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> checkedChanged = (s, e) =>
                 {
-                    _accessor?.SetValue(target, prop.PropertyName, toggleSwitch.IsChecked ?? false);
+                    var value = toggleSwitch.IsChecked ?? false;
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), value))
+                        _accessor.SetValue(target, prop.PropertyName, value);
                 };
+                toggleSwitch.IsCheckedChanged += checkedChanged;
+                _controlCleanup.Add(() => toggleSwitch.IsCheckedChanged -= checkedChanged);
+                _valueControls.Add((toggleSwitch, prop.PropertyName, target, (ctrl, value) =>
+                    ((ToggleSwitch)ctrl).IsChecked = value is bool flag && flag));
                 
                 // Track dynamic ReadOnly controls for refresh
                 if (prop.IsReadOnlyDynamic && !string.IsNullOrEmpty(prop.ReadOnlyMethodName))
@@ -937,13 +991,15 @@ public class UrsaAutoSettingPanel : TemplatedControl
         var delegateValue = _accessor?.GetValue(target, prop.PropertyName) as Delegate;
 
         // Use Click event instead of Command for better async support
-        button.Click += (s, e) =>
+        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) =>
         {
             if (delegateValue != null)
             {
                 delegateValue.DynamicInvoke();
             }
         };
+        button.Click += click;
+        _controlCleanup.Add(() => button.Click -= click);
 
         // Determine if button has dynamic CanExecute condition
         var hasCanExecuteCondition = !string.IsNullOrEmpty(prop.CanExecuteMethodName) ||
@@ -1250,21 +1306,25 @@ public class UrsaAutoSettingPanel : TemplatedControl
 
                 if (propType == typeof(string))
                 {
-                    _accessor?.SetValue(target, prop.PropertyName, textValue ?? "");
+                    var convertedValue = textValue ?? "";
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), convertedValue))
+                        _accessor.SetValue(target, prop.PropertyName, convertedValue);
                 }
                 else if (!string.IsNullOrEmpty(textValue))
                 {
                     var convertedValue = Convert.ChangeType(textValue, propType);
-                    _accessor?.SetValue(target, prop.PropertyName, convertedValue);
+                    if (_accessor != null && !Equals(_accessor.GetValue(target, prop.PropertyName), convertedValue))
+                        _accessor.SetValue(target, prop.PropertyName, convertedValue);
                 }
             }
             catch { /* Ignore conversion errors */ }
         }
 
         // Add validation if attributes exist
+        EventHandler<TextChangedEventArgs> textChanged;
         if (propertyInfo != null && ControlLayoutHelper.GetValidations(propertyInfo).Length > 0)
         {
-            textBox.TextChanged += (s, e) =>
+            textChanged = (s, e) =>
             {
                 var newValue = textBox.Text;
                 if (ControlLayoutHelper.ValidateAndUpdateVisual(textBox, newValue, propertyInfo, target))
@@ -1275,11 +1335,14 @@ public class UrsaAutoSettingPanel : TemplatedControl
         }
         else
         {
-            textBox.TextChanged += (s, e) =>
+            textChanged = (s, e) =>
             {
                 SetConvertedValue(textBox.Text);
             };
         }
+
+        textBox.TextChanged += textChanged;
+        _controlCleanup.Add(() => textBox.TextChanged -= textChanged);
 
         return textBox;
     }
@@ -1383,7 +1446,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
             var selectedItemProp = target.GetType().GetProperty(prop.CollectionSelectedItemProperty);
             if (selectedItemProp != null)
             {
-                listBox.SelectionChanged += (s, e) =>
+                EventHandler<SelectionChangedEventArgs> selectedChanged = (s, e) =>
                 {
                     var item = listBox.SelectedItem;
                     if (item != null)
@@ -1397,9 +1460,24 @@ public class UrsaAutoSettingPanel : TemplatedControl
                         }
                     }
                 };
+                listBox.SelectionChanged += selectedChanged;
+                _controlCleanup.Add(() => listBox.SelectionChanged -= selectedChanged);
             }
         }
 
+        _controlCleanup.Add(() =>
+        {
+            var descendants = listBox.GetVisualDescendants().OfType<Control>().ToArray();
+            foreach (var descendant in descendants)
+            {
+                if (descendant.DataContext is { } data && collection?.Contains(data) == true)
+                    descendant.DataContext = null;
+                if (descendant is ContentPresenter presenter && presenter.Content is { } item && collection?.Contains(item) == true)
+                    presenter.Content = null;
+            }
+            listBox.ItemsSource = null;
+            listBox.ItemTemplate = null;
+        });
         if (elementType != null)
         {
             listBox.ItemTemplate = CreateCollectionItemTemplate(elementType, prop.CollectionAllowEditItems);
@@ -1431,7 +1509,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(addBtn, "Add item");
-            addBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> addBtnClick = (s, e) =>
             {
                 if (collection != null)
                 {
@@ -1483,6 +1561,8 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     catch { }
                 }
             };
+            addBtn.Click += addBtnClick;
+            _controlCleanup.Add(() => addBtn.Click -= addBtnClick);
             buttonPanel.Children.Add(addBtn);
         }
 
@@ -1503,7 +1583,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(removeBtn, "Remove selected item");
-            removeBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> removeBtnClick = (s, e) =>
             {
                 if (listBox.SelectedItem != null && collection != null)
                 {
@@ -1512,6 +1592,8 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            removeBtn.Click += removeBtnClick;
+            _controlCleanup.Add(() => removeBtn.Click -= removeBtnClick);
             buttonPanel.Children.Add(removeBtn);
         }
 
@@ -1532,7 +1614,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(upBtn, "Move up");
-            upBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> upBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index > 0 && collection != null)
@@ -1545,6 +1627,8 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            upBtn.Click += upBtnClick;
+            _controlCleanup.Add(() => upBtn.Click -= upBtnClick);
             buttonPanel.Children.Add(upBtn);
 
             var downBtn = new Button 
@@ -1561,7 +1645,7 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             ToolTip.SetTip(downBtn, "Move down");
-            downBtn.Click += (s, e) =>
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> downBtnClick = (s, e) =>
             {
                 var index = listBox.SelectedIndex;
                 if (index >= 0 && index < collection!.Count - 1)
@@ -1574,6 +1658,8 @@ public class UrsaAutoSettingPanel : TemplatedControl
                     listBox.ItemsSource = collection as IEnumerable;
                 }
             };
+            downBtn.Click += downBtnClick;
+            _controlCleanup.Add(() => downBtn.Click -= downBtnClick);
             buttonPanel.Children.Add(downBtn);
         }
 
@@ -1596,18 +1682,19 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 {
                     var text = new TextBlock { HorizontalAlignment = HorizontalAlignment.Stretch };
                     text.DataContext = item;
-                    text.Bind(TextBlock.TextProperty, new Binding(".") { Mode = BindingMode.OneWay });
+                    _targetBindings.Add(text.Bind(TextBlock.TextProperty, new Binding(".") { Mode = BindingMode.OneWay }));
                     return text;
                 }
 
                 var tb = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
                 tb.DataContext = item;
-                tb.Bind(TextBox.TextProperty, new Binding(".") { Mode = BindingMode.TwoWay });
+                _targetBindings.Add(tb.Bind(TextBox.TextProperty, new Binding(".") { Mode = BindingMode.TwoWay }));
                 return tb;
             }
 
             // Complex types
             var panel = new StackPanel { Spacing = 8, Margin = new Thickness(8), DataContext = item };
+            _controlCleanup.Add(() => panel.DataContext = null);
             var props = elementType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(p => p.CanRead && p.CanWrite);
 
@@ -1624,13 +1711,13 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 if (p.PropertyType == typeof(bool))
                 {
                     var ts = new ToggleSwitch();
-                    ts.Bind(ToggleSwitch.IsCheckedProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
+                    BindCollectionProperty(ts, ToggleSwitch.IsCheckedProperty, p, item);
                     editor = ts;
                 }
                 else
                 {
                     var tb = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-                    tb.Bind(TextBox.TextProperty, new Binding(p.Name) { Mode = BindingMode.TwoWay });
+                    BindCollectionProperty(tb, TextBox.TextProperty, p, item);
                     editor = tb;
                 }
 
@@ -1652,6 +1739,15 @@ public class UrsaAutoSettingPanel : TemplatedControl
                 Child = panel
             };
         }, true);
+    }
+
+    private void BindCollectionProperty(Control control, AvaloniaProperty property, PropertyInfo propertyInfo, object item)
+    {
+        var info = new global::Avalonia.Data.Core.ClrPropertyInfo(propertyInfo.Name,
+            propertyInfo.GetValue, propertyInfo.SetValue, propertyInfo.PropertyType);
+        var path = new CompiledBindingPathBuilder().Property(info, (reference, p) =>
+            new TargetPropertyAccessor(reference, p)).Build();
+        _targetBindings.Add(control.Bind(property, new CompiledBindingExtension(path) { Source = item, Mode = BindingMode.TwoWay }));
     }
 
     #endregion
@@ -1808,11 +1904,21 @@ public class UrsaAutoSettingPanel : TemplatedControl
             
             if (propertyField?.GetValue(null) is AvaloniaProperty avaloniaProperty)
             {
-                control.Bind(avaloniaProperty, new Binding(prop.PropertyName) { Source = target, Mode = BindingMode.TwoWay });
+                BindTargetProperty(control, avaloniaProperty, prop, target);
             }
         }
 
         return control;
+    }
+
+    private void BindTargetProperty(Control control, AvaloniaProperty property, Core.Models.PropertyDescriptor prop, object target)
+    {
+        var info = new global::Avalonia.Data.Core.ClrPropertyInfo(prop.PropertyName,
+            o => _accessor?.GetValue(o, prop.PropertyName),
+            (o, value) => _accessor?.SetValue(o, prop.PropertyName, value), prop.PropertyType);
+        var path = new CompiledBindingPathBuilder().Property(info, (reference, propertyInfo) =>
+            new TargetPropertyAccessor(reference, propertyInfo)).Build();
+        _targetBindings.Add(control.Bind(property, new CompiledBindingExtension(path) { Source = target, Mode = BindingMode.TwoWay }));
     }
 
     private global::Avalonia.Controls.Control? TryCreateControlFromAttribute(Core.Models.PropertyDescriptor prop, object target)

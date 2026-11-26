@@ -7,6 +7,8 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Remove="CollectibleFixture/**/*.cs" />
+        <ProjectReference Include="CollectibleFixture/UrsaCollectibleFixture.csproj" ReferenceOutputAssembly="false" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
         <PackageReference Include="NUnit" Version="4.5.1" />
         <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
@@ -14,4 +16,7 @@
         <ProjectReference Include="../Extensions/AutoSettingUI.Avalonia/AutoSettingUI.Avalonia.csproj" />
         <ProjectReference Include="../Extensions/AutoSettingUI.Ursa/AutoSettingUI.Ursa.csproj" />
     </ItemGroup>
+    <Target Name="CopyCollectibleFixture" AfterTargets="Build">
+        <Copy SourceFiles="CollectibleFixture/bin/$(Configuration)/net10.0/UrsaCollectibleFixture.dll" DestinationFolder="$(OutDir)fixture" />
+    </Target>
 </Project>
