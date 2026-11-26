@@ -206,8 +206,8 @@ public class AutoSettingGenerator : IIncrementalGenerator
         // Constructor
         sb.AppendLine("        public GeneratedSettingProvider()");
         sb.AppendLine("        {");
-        foreach (var cls in classes)
-            sb.AppendLine($"            Register_{EscapeName(cls.Name)}();");
+        for (var i = 0; i < classes.Count; i++)
+            sb.AppendLine($"            Register_{i}();");
         sb.AppendLine("        }");
 
 
@@ -241,15 +241,16 @@ public class AutoSettingGenerator : IIncrementalGenerator
         // IPropertyValueAccessor – GetValue
         sb.AppendLine("        public object? GetValue(object target, string propertyName)");
         sb.AppendLine("        {");
-        foreach (var cls in classes)
+        for (var i = 0; i < classes.Count; i++)
         {
+            var cls = classes[i];
             var fqn = cls.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            sb.AppendLine($"            if (target is {fqn} t_{EscapeName(cls.Name)})");
+            sb.AppendLine($"            if (target is {fqn} t_{i})");
             sb.AppendLine("            {");
             sb.AppendLine("                switch (propertyName)");
             sb.AppendLine("                {");
             foreach (var prop in GetPublicInstanceProperties(cls, context))
-                sb.AppendLine($"                    case \"{prop.Name}\": return t_{EscapeName(cls.Name)}.{prop.Name};");
+                sb.AppendLine($"                    case \"{prop.Name}\": return t_{i}.{prop.Name};");
             sb.AppendLine("                }");
             sb.AppendLine("            }");
         }
@@ -259,11 +260,11 @@ public class AutoSettingGenerator : IIncrementalGenerator
 
         sb.AppendLine("        public void SetValue(object target, string propertyName, object? value)");
         sb.AppendLine("        {");
-        foreach (var cls in classes)
+        for (var i = 0; i < classes.Count; i++)
         {
+            var cls = classes[i];
             var fqn = cls.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var escapedName = EscapeName(cls.Name);
-            sb.AppendLine($"            if (target is {fqn} s_{escapedName})");
+            sb.AppendLine($"            if (target is {fqn} s_{i})");
             sb.AppendLine("            {");
             sb.AppendLine("                switch (propertyName)");
             sb.AppendLine("                {");
@@ -272,7 +273,7 @@ public class AutoSettingGenerator : IIncrementalGenerator
                 if (prop.HasPublicSetter)
                 {
                     var typeFqn = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    sb.AppendLine($"                    case \"{prop.Name}\": s_{escapedName}.{prop.Name} = ({typeFqn})value!; return;");
+                    sb.AppendLine($"                    case \"{prop.Name}\": s_{i}.{prop.Name} = ({typeFqn})value!; return;");
                 }
             }
             sb.AppendLine("                }");
@@ -300,8 +301,8 @@ public class AutoSettingGenerator : IIncrementalGenerator
         sb.AppendLine();
 
         // Per-class registration methods
-        foreach (var cls in classes)
-            AppendRegisterMethod(sb, cls, context);
+        for (var i = 0; i < classes.Count; i++)
+            AppendRegisterMethod(sb, classes[i], i, context);
 
         sb.AppendLine("    }");
         sb.AppendLine("}");
@@ -316,7 +317,7 @@ public class AutoSettingGenerator : IIncrementalGenerator
         return sb.ToString();
     }
 
-    private static void AppendRegisterMethod(StringBuilder sb, INamedTypeSymbol cls, SourceProductionContext context)
+    private static void AppendRegisterMethod(StringBuilder sb, INamedTypeSymbol cls, int index, SourceProductionContext context)
     {
         var fqn = cls.ToDisplayString();
         var safeName = EscapeName(cls.Name);
@@ -340,7 +341,7 @@ public class AutoSettingGenerator : IIncrementalGenerator
         }
         var factoryMethod = GetNamedArgString(settingAttr, "FactoryMethod");
 
-        sb.AppendLine($"        private void Register_{safeName}()");
+        sb.AppendLine($"        private void Register_{index}()");
         sb.AppendLine("        {");
         sb.AppendLine("            var directProps = new List<PropertyDescriptor>();");
         sb.AppendLine("            var subSections = new List<SubSectionInfo>();");

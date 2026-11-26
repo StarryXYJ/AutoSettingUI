@@ -15,6 +15,17 @@ namespace AutoSettingUI.Generator.Tests;
 public sealed class GeneratedSettingProviderTests
 {
     [Fact]
+    public void SameNamedSettingsInDifferentNamespacesCompile()
+    {
+        const string source = @"
+using AutoSettingUI.Core.Attributes;
+namespace First { [SettingUI] public class Settings { public int Value { get; set; } } }
+namespace Second { [SettingUI] public class Settings { public string Value { get; set; } } }
+";
+        RunGenerator(source, verifyCompilation: true);
+    }
+
+    [Fact]
     public void GeneratesNullMainHeaderWhenMissing()
     {
         var source = @"
@@ -481,8 +492,8 @@ public class SecondSettings
 
         AssertContains(generated, "\"TestNamespace.FirstSettings\"");
         AssertContains(generated, "\"TestNamespace.SecondSettings\"");
-        AssertContains(generated, "Register_FirstSettings()");
-        AssertContains(generated, "Register_SecondSettings()");
+        AssertContains(generated, "Register_0()");
+        AssertContains(generated, "Register_1()");
     }
 
     [Fact]
@@ -504,8 +515,8 @@ public class TestSettings
         var generated = RunGenerator(source);
 
         AssertContains(generated, "public object? GetValue(object target, string propertyName)");
-        AssertContains(generated, "case \"IntValue\": return t_TestSettings.IntValue;");
-        AssertContains(generated, "case \"StringValue\": return t_TestSettings.StringValue;");
+        AssertContains(generated, "case \"IntValue\": return t_0.IntValue;");
+        AssertContains(generated, "case \"StringValue\": return t_0.StringValue;");
     }
 
     [Fact]
@@ -527,8 +538,8 @@ public class TestSettings
         var generated = RunGenerator(source);
 
         AssertContains(generated, "public void SetValue(object target, string propertyName, object? value)");
-        AssertContains(generated, "case \"IntValue\": s_TestSettings.IntValue = (int)value!; return;");
-        AssertContains(generated, "case \"StringValue\": s_TestSettings.StringValue = (string)value!; return;");
+        AssertContains(generated, "case \"IntValue\": s_0.IntValue = (int)value!; return;");
+        AssertContains(generated, "case \"StringValue\": s_0.StringValue = (string)value!; return;");
     }
 
     [Fact]
@@ -792,8 +803,8 @@ public class TestSettings
         AssertContains(generated, "\"ReadOnlyProperty\"");
         AssertContains(generated, "\"ReadWriteProperty\"");
         
-        Assert.DoesNotContain("case \"ReadOnlyProperty\": s_TestSettings.ReadOnlyProperty", generated);
-        AssertContains(generated, "case \"ReadWriteProperty\": s_TestSettings.ReadWriteProperty");
+        Assert.DoesNotContain("case \"ReadOnlyProperty\": s_0.ReadOnlyProperty", generated);
+        AssertContains(generated, "case \"ReadWriteProperty\": s_0.ReadWriteProperty");
     }
 
     [Fact]
@@ -813,7 +824,7 @@ public class EmptySettings
         var generated = RunGenerator(source);
 
         AssertContains(generated, "\"TestNamespace.EmptySettings\"");
-        AssertContains(generated, "Register_EmptySettings()");
+        AssertContains(generated, "Register_0()");
     }
 
     [Fact]
@@ -842,7 +853,7 @@ public class TestSettings
         AssertContains(generated, "\"BoolValue\"");
     }
 
-    private static string RunGenerator(string source)
+    private static string RunGenerator(string source, bool verifyCompilation = false)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
 
@@ -881,7 +892,12 @@ public class TestSettings
 
         var generator = new AutoSettingGenerator();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
+        if (verifyCompilation)
+        {
+            var errors = outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+        }
 
         var runResult = driver.GetRunResult();
         var generated = runResult.Results
