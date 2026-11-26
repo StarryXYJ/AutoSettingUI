@@ -6,6 +6,7 @@ namespace AutoSettingUI.Core.Registry;
 
 public static class AotSettingRegistry
 {
+    private static readonly object _sync = new();
     private static readonly List<ISettingDescriptorProvider> _providers = [];
     private static readonly List<IPropertyValueAccessor> _accessors = [];
     private static readonly Dictionary<ISettingDescriptorProvider, HashSet<IPropertyValueAccessor>> _providerAccessors = [];
@@ -17,28 +18,30 @@ public static class AotSettingRegistry
 
     public static ISettingDescriptorProvider? Provider
     {
-        get => _legacyProvider ?? CreateCompositeProvider();
+        get { lock (_sync) return _legacyProvider ?? CreateCompositeProvider(); }
         set
         {
-            _legacyProvider = value;
-            if (value != null && !_providers.Contains(value))
+            lock (_sync)
             {
-                _providers.Insert(0, value);
+                _legacyProvider = value;
+                if (value != null && !_providers.Contains(value))
+                    _providers.Insert(0, value);
             }
         }
     }
 
     public static IPropertyValueAccessor? Accessor
     {
-        get => _legacyAccessor ?? CreateCompositeAccessor();
+        get { lock (_sync) return _legacyAccessor ?? CreateCompositeAccessor(); }
         set
         {
-            _legacyAccessor = value;
-            if (value != null)
-                _standaloneAccessors.Add(value);
-            if (value != null && !_accessors.Contains(value))
+            lock (_sync)
             {
-                _accessors.Insert(0, value);
+                _legacyAccessor = value;
+                if (value != null)
+                    _standaloneAccessors.Add(value);
+                if (value != null && !_accessors.Contains(value))
+                    _accessors.Insert(0, value);
             }
         }
     }
@@ -46,93 +49,100 @@ public static class AotSettingRegistry
     public static void RegisterProvider(ISettingDescriptorProvider provider, IPropertyValueAccessor? accessor = null)
     {
         if (provider == null) return;
-
-        if (!_providers.Contains(provider))
+        lock (_sync)
         {
-            _providers.Add(provider);
-        }
+            if (!_providers.Contains(provider))
+                _providers.Add(provider);
 
-        var context = AssemblyLoadContext.GetLoadContext(provider.GetType().Assembly);
-        if (context is { IsCollectible: true } && !_unloadHandlers.ContainsKey(provider))
-        {
-            Action<AssemblyLoadContext> handler = _ => UnregisterProvider(provider);
-            _unloadHandlers.Add(provider, (context, handler));
-            context.Unloading += handler;
-        }
+            var context = AssemblyLoadContext.GetLoadContext(provider.GetType().Assembly);
+            if (context is { IsCollectible: true } && !_unloadHandlers.ContainsKey(provider))
+            {
+                Action<AssemblyLoadContext> handler = _ => UnregisterProvider(provider);
+                _unloadHandlers.Add(provider, (context, handler));
+                context.Unloading += handler;
+            }
 
-        var associatedAccessor = accessor ?? provider as IPropertyValueAccessor;
-        if (associatedAccessor != null)
-        {
-            if (!_providerAccessors.TryGetValue(provider, out var associated))
-                _providerAccessors[provider] = associated = [];
-            associated.Add(associatedAccessor);
-            if (!_accessors.Contains(associatedAccessor))
-                _accessors.Add(associatedAccessor);
-        }
+            var associatedAccessor = accessor ?? provider as IPropertyValueAccessor;
+            if (associatedAccessor != null)
+            {
+                if (!_providerAccessors.TryGetValue(provider, out var associated))
+                    _providerAccessors[provider] = associated = [];
+                associated.Add(associatedAccessor);
+                if (!_accessors.Contains(associatedAccessor))
+                    _accessors.Add(associatedAccessor);
+            }
 
-        _legacyProvider = null;
-        _legacyAccessor = null;
+            _legacyProvider = null;
+            _legacyAccessor = null;
+        }
     }
 
     public static void UnregisterProvider(ISettingDescriptorProvider provider)
     {
-        if (_unloadHandlers.Remove(provider, out var registration))
-            registration.Context.Unloading -= registration.Handler;
-        _providers.Remove(provider);
-        if (_providerAccessors.Remove(provider, out var associated))
+        lock (_sync)
         {
-            foreach (var accessor in associated)
+            if (_unloadHandlers.Remove(provider, out var registration))
+                registration.Context.Unloading -= registration.Handler;
+            _providers.Remove(provider);
+            if (_providerAccessors.Remove(provider, out var associated))
             {
-                if (!_standaloneAccessors.Contains(accessor) &&
-                    !_providerAccessors.Values.Any(other => other.Contains(accessor)))
-                    _accessors.Remove(accessor);
+                foreach (var accessor in associated)
+                {
+                    if (!_standaloneAccessors.Contains(accessor) &&
+                        !_providerAccessors.Values.Any(other => other.Contains(accessor)))
+                        _accessors.Remove(accessor);
+                }
             }
+            if (Equals(_legacyProvider, provider))
+                _legacyProvider = null;
         }
-        if (Equals(_legacyProvider, provider))
-            _legacyProvider = null;
     }
 
-    public static IReadOnlyList<ISettingDescriptorProvider> GetAllProviders() => _providers.AsReadOnly();
+    public static IReadOnlyList<ISettingDescriptorProvider> GetAllProviders()
+    {
+        lock (_sync) return _providers.ToArray();
+    }
 
     public static void Clear()
     {
-        foreach (var registration in _unloadHandlers.Values)
-            registration.Context.Unloading -= registration.Handler;
-        _unloadHandlers.Clear();
-        _providers.Clear();
-        _accessors.Clear();
-        _providerAccessors.Clear();
-        _standaloneAccessors.Clear();
-        _legacyProvider = null;
-        _legacyAccessor = null;
+        lock (_sync)
+        {
+            foreach (var registration in _unloadHandlers.Values)
+                registration.Context.Unloading -= registration.Handler;
+            _unloadHandlers.Clear();
+            _providers.Clear();
+            _accessors.Clear();
+            _providerAccessors.Clear();
+            _standaloneAccessors.Clear();
+            _legacyProvider = null;
+            _legacyAccessor = null;
+        }
     }
 
     private static ISettingDescriptorProvider? CreateCompositeProvider()
     {
         if (_providers.Count == 0) return null;
         if (_providers.Count == 1) return _providers[0];
-        return new CompositeSettingDescriptorProvider(_providers);
+        return new CompositeSettingDescriptorProvider();
     }
 
     private static IPropertyValueAccessor? CreateCompositeAccessor()
     {
         if (_accessors.Count == 0) return null;
         if (_accessors.Count == 1) return _accessors[0];
-        return new CompositePropertyValueAccessor(_accessors);
+        return new CompositePropertyValueAccessor();
     }
 
     private sealed class CompositeSettingDescriptorProvider : ISettingDescriptorProvider
     {
-        private readonly IReadOnlyList<ISettingDescriptorProvider> _providers;
-
-        public CompositeSettingDescriptorProvider(IReadOnlyList<ISettingDescriptorProvider> providers)
+        private static ISettingDescriptorProvider[] Snapshot()
         {
-            _providers = providers;
+            lock (_sync) return _providers.ToArray();
         }
 
         public SettingClassDescriptor? GetDescriptor(Type type)
         {
-            foreach (var provider in _providers)
+            foreach (var provider in Snapshot())
             {
                 var descriptor = provider.GetDescriptor(type);
                 if (descriptor != null) return descriptor;
@@ -142,7 +152,7 @@ public static class AotSettingRegistry
 
         public SettingClassDescriptor? GetDescriptor(string typeName)
         {
-            foreach (var provider in _providers)
+            foreach (var provider in Snapshot())
             {
                 var descriptor = provider.GetDescriptor(typeName);
                 if (descriptor != null) return descriptor;
@@ -153,7 +163,7 @@ public static class AotSettingRegistry
         public IReadOnlyList<SettingClassDescriptor> GetAllDescriptors()
         {
             var result = new List<SettingClassDescriptor>();
-            foreach (var provider in _providers)
+            foreach (var provider in Snapshot())
             {
                 result.AddRange(provider.GetAllDescriptors());
             }
@@ -162,7 +172,7 @@ public static class AotSettingRegistry
 
         public bool HasDescriptor(Type type)
         {
-            foreach (var provider in _providers)
+            foreach (var provider in Snapshot())
             {
                 if (provider.HasDescriptor(type)) return true;
             }
@@ -171,7 +181,7 @@ public static class AotSettingRegistry
 
         public bool HasDescriptor(string typeName)
         {
-            foreach (var provider in _providers)
+            foreach (var provider in Snapshot())
             {
                 if (provider.HasDescriptor(typeName)) return true;
             }
@@ -181,18 +191,16 @@ public static class AotSettingRegistry
 
     private sealed class CompositePropertyValueAccessor : IPropertyValueAccessor
     {
-        private readonly IReadOnlyList<IPropertyValueAccessor> _accessors;
-
-        public CompositePropertyValueAccessor(IReadOnlyList<IPropertyValueAccessor> accessors)
+        private static IPropertyValueAccessor[] Snapshot()
         {
-            _accessors = accessors;
+            lock (_sync) return _accessors.ToArray();
         }
 
         public object? GetValue(object target, string propertyName)
         {
             if (TryFindAccessor(target.GetType(), out var selected))
                 return selected!.GetValue(target, propertyName);
-            foreach (var accessor in _accessors)
+            foreach (var accessor in Snapshot())
             {
                 var value = accessor.GetValue(target, propertyName);
                 if (value != null) return value;
@@ -207,7 +215,7 @@ public static class AotSettingRegistry
                 selected!.SetValue(target, propertyName, value);
                 return;
             }
-            foreach (var accessor in _accessors)
+            foreach (var accessor in Snapshot())
             {
                 accessor.SetValue(target, propertyName, value);
             }
@@ -215,13 +223,20 @@ public static class AotSettingRegistry
 
         private bool TryFindAccessor(Type targetType, out IPropertyValueAccessor? accessor)
         {
-            foreach (var provider in _providers)
+            (ISettingDescriptorProvider Provider, IPropertyValueAccessor[] Accessors)[] registrations;
+            lock (_sync)
             {
-                if (!provider.HasDescriptor(targetType) || !_providerAccessors.TryGetValue(provider, out var associated))
+                registrations = _providers.Select(provider =>
+                    (provider, _providerAccessors.TryGetValue(provider, out var associated)
+                        ? _accessors.Where(associated.Contains).ToArray()
+                        : Array.Empty<IPropertyValueAccessor>())).ToArray();
+            }
+            foreach (var registration in registrations)
+            {
+                if (!registration.Provider.HasDescriptor(targetType))
                     continue;
-                foreach (var candidate in _accessors)
+                foreach (var candidate in registration.Accessors)
                 {
-                    if (!associated.Contains(candidate)) continue;
                     accessor = candidate;
                     return true;
                 }
@@ -232,7 +247,7 @@ public static class AotSettingRegistry
 
         public object? GetEnumValue(string typeName, string value)
         {
-            foreach (var accessor in _accessors)
+            foreach (var accessor in Snapshot())
             {
                 var result = accessor.GetEnumValue(typeName, value);
                 if (result != null) return result;
@@ -242,7 +257,7 @@ public static class AotSettingRegistry
 
         public object? GetEnumValue(Type enumType, string value)
         {
-            foreach (var accessor in _accessors)
+            foreach (var accessor in Snapshot())
             {
                 var result = accessor.GetEnumValue(enumType, value);
                 if (result != null) return result;

@@ -920,6 +920,36 @@ public class TestSettings
 public sealed class AotSettingRegistryTests
 {
     [Fact]
+    public void RegistrySnapshotsRemainSafeDuringConcurrentRegistration()
+    {
+        AotSettingRegistry.Clear();
+        try
+        {
+            var first = new MockSettingDescriptorProvider("First");
+            var second = new MockSettingDescriptorProvider("Second");
+            AotSettingRegistry.RegisterProvider(first);
+            var snapshot = AotSettingRegistry.GetAllProviders();
+            AotSettingRegistry.RegisterProvider(second);
+            Assert.Single(snapshot);
+            Assert.Same(first, snapshot[0]);
+            var provider = AotSettingRegistry.Provider!;
+            var accessor = AotSettingRegistry.Accessor!;
+            System.Threading.Tasks.Parallel.For(0, 1000, i =>
+            {
+                var temporary = new MockSettingDescriptorProvider("Temporary" + i);
+                AotSettingRegistry.RegisterProvider(temporary);
+                _ = provider.GetAllDescriptors();
+                _ = provider.HasDescriptor("First");
+                _ = accessor.GetEnumValue("Missing", "Value");
+                _ = AotSettingRegistry.GetAllProviders().Count;
+                AotSettingRegistry.UnregisterProvider(temporary);
+            });
+            Assert.Equal(2, AotSettingRegistry.GetAllProviders().Count);
+        }
+        finally { AotSettingRegistry.Clear(); }
+    }
+
+    [Fact]
     public void CompositeAccessorRoutesByTargetAndPreservesNullValues()
     {
         AotSettingRegistry.Clear();

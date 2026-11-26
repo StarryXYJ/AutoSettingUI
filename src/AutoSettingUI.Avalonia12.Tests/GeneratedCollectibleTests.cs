@@ -73,22 +73,22 @@ public class GeneratedCollectibleTests
     {
         Application.Current!.Styles.Add(new FluentTheme());
         Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
-        Assert.That(AotSettingRegistry.GetAllProviders(), Is.Empty);
+        Assert.That(ProviderCount(), Is.Zero);
         var first = CreatePanel();
         var second = CreatePanel();
         try
         {
-            Assert.That(AotSettingRegistry.GetAllProviders(), Has.Count.EqualTo(2));
+            Assert.That(ProviderCount(), Is.EqualTo(2));
             AssertProviderIdentity(first, second);
             var firstWeak = Close(first);
             Collect(firstWeak);
             Assert.That(firstWeak.IsAlive, Is.False, "The first generated provider must be unregistered on unload.");
-            Assert.That(AotSettingRegistry.GetAllProviders(), Has.Count.EqualTo(1));
+            Assert.That(ProviderCount(), Is.EqualTo(1));
             EditSecondPanel(second);
             var secondWeak = Close(second);
             Collect(secondWeak);
             Assert.That(secondWeak.IsAlive, Is.False);
-            Assert.That(AotSettingRegistry.GetAllProviders(), Is.Empty);
+            Assert.That(ProviderCount(), Is.Zero);
         }
         finally
         {
@@ -97,6 +97,9 @@ public class GeneratedCollectibleTests
             AotSettingRegistry.Clear();
         }
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ProviderCount() => AotSettingRegistry.GetAllProviders().Count;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AssertProviderIdentity(PanelScope first, PanelScope second)

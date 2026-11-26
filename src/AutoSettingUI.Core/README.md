@@ -17,6 +17,9 @@ A `null` value returned by that accessor is a valid result. If no registered
 provider recognizes the target, the registry retains the legacy accessor
 fallback behavior.
 
+Registry operations are synchronized. `GetAllProviders()` returns a snapshot;
+holding it also keeps its providers alive until the snapshot is released.
+
 ## Documentation
 
 For full documentation, examples, and usage guides, visit the [GitHub repository](https://github.com/StarryXYJ/AutoSettingUI).
