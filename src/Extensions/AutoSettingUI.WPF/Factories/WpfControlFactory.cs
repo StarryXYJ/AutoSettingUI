@@ -811,11 +811,8 @@ public class WpfControlFactory
             MinWidth = 80
         };
 
-        // Get the delegate value
-        var delegateValue = GetValue(target, prop.PropertyName) as Delegate;
-
-        // Use Click event instead of Command for simpler IsEnabled binding
-        RoutedEventHandler click = (s, e) => DelegateCommandRunner.Execute(delegateValue);
+        RoutedEventHandler click = (s, e) =>
+            DelegateCommandRunner.Execute(GetValue(target, prop.PropertyName) as Delegate);
         button.Click += click;
         _cleanup.Add(() => button.Click -= click);
 

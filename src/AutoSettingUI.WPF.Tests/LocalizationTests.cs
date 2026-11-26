@@ -23,6 +23,9 @@ public sealed class Settings
     public string Name { get; set; } = "";
 }
 
+[SettingUI]
+public sealed class CommandSettings { public Action? Run { get; set; } }
+
 public enum SampleMode { First, Second }
 
 [SettingUI]
@@ -72,6 +75,27 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [Test, Apartment(ApartmentState.STA)]
+    public void CommandButtonUsesCurrentDelegate()
+    {
+        var calls = 0;
+        var target = new CommandSettings { Run = () => calls += 100 };
+        var panel = new WpfAutoSettingPanel { Targets = new ObservableCollection<object> { target } };
+        var window = new Window { Width = 400, Height = 500, Content = panel, ShowInTaskbar = false };
+        try
+        {
+            window.Show(); PumpDispatcher();
+            var button = Descendants(panel).OfType<Button>().Single(b => b.Content?.ToString() == "Run");
+            target.Run = () => calls++;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(calls, Is.EqualTo(1));
+            target.Run = null;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(calls, Is.EqualTo(1));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
     [Test, Apartment(ApartmentState.STA)]
     public void BackgroundPropertyChangesAreAppliedOnUiThread()
     {

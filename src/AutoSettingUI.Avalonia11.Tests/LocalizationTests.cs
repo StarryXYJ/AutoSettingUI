@@ -37,6 +37,9 @@ public sealed class Settings
     public string Name { get; set; } = "";
 }
 
+[SettingUI]
+public sealed class CommandSettings { public Action? Run { get; set; } }
+
 public enum SampleMode { First, Second }
 
 [SettingUI]
@@ -91,6 +94,30 @@ public sealed class Localizer : ILocalizationService
 
 public class LocalizationTests
 {
+    [AvaloniaTest]
+    public void CommandButtonsUseCurrentDelegates()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        foreach (var assembly in new[] { "AutoSettingUI.Avalonia", "AutoSettingUI.Ursa" })
+            Application.Current.Styles.Add(new StyleInclude(new Uri($"avares://{assembly}/")) { Source = new Uri($"avares://{assembly}/Themes/Generic.axaml") });
+        var calls = 0;
+        var first = new CommandSettings { Run = () => calls += 100 };
+        var second = new CommandSettings { Run = () => calls += 100 };
+        var avalonia = new AvaloniaAutoSettingPanel { Targets = new[] { first }, ShowNavigation = false };
+        var ursa = new UrsaAutoSettingPanel { Targets = new[] { second }, ShowNavigation = false };
+        var window = new Window { Width = 600, Height = 700, Content = new StackPanel { Children = { avalonia, ursa } } };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            first.Run = () => calls++; second.Run = () => calls++;
+            foreach (var panel in new Control[] { avalonia, ursa })
+                panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == "Run")
+                    .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(calls, Is.EqualTo(2));
+        }
+        finally { avalonia.Targets = null; ursa.Targets = null; window.Close(); }
+    }
+
     [AvaloniaTest]
     public void BackgroundPropertyChangesUpdateAvaloniaAndUrsaOnUiThread()
     {

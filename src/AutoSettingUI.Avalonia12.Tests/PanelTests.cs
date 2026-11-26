@@ -212,6 +212,31 @@ public class PanelTests
     }
 
     [AvaloniaTest]
+    public void CommandButtonUsesCurrentDelegate()
+    {
+        Application.Current!.Styles.Add(new FluentTheme());
+        Application.Current.Styles.Add(new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/")) { Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml") });
+        var oldCalls = 0;
+        var newCalls = 0;
+        var settings = new CommandSettings { Synchronous = () => oldCalls++ };
+        var panel = new AvaloniaAutoSettingPanel { Targets = new[] { settings }, ShowNavigation = false };
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var button = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == nameof(CommandSettings.Synchronous));
+            settings.Synchronous = () => newCalls++;
+            button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(oldCalls, Is.Zero);
+            Assert.That(newCalls, Is.EqualTo(1));
+            settings.Synchronous = null!;
+            button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(newCalls, Is.EqualTo(1));
+        }
+        finally { panel.Targets = null; window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void BackgroundPropertyChangesAreAppliedOnUiThread()
     {
         Application.Current!.Styles.Add(new FluentTheme());

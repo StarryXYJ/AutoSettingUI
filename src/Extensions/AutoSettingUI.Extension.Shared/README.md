@@ -14,6 +14,8 @@ Shared utilities and helpers for **AutoSettingUI** framework extensions. This pa
 > **Note:** This package is typically installed automatically as a dependency of the framework-specific packages.
 
 Delegate buttons observe `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` results.
+Each click reads the current delegate from the target property; a null delegate
+does nothing.
 Async failures are written using `Debug.WriteLine` (which is omitted in builds
 without `DEBUG`); repeated clicks can execute concurrently. Use a task-returning
 delegate instead of `async void` when the failure must be observed. Handling

@@ -988,11 +988,8 @@ public class UrsaAutoSettingPanel : TemplatedControl
             MinWidth = 80
         };
 
-        // Get the delegate value
-        var delegateValue = _accessor?.GetValue(target, prop.PropertyName) as Delegate;
-
-        // Use Click event instead of Command for better async support
-        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) => DelegateCommandRunner.Execute(delegateValue);
+        EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> click = (s, e) =>
+            DelegateCommandRunner.Execute(_accessor?.GetValue(target, prop.PropertyName) as Delegate);
         button.Click += click;
         _controlCleanup.Add(() => button.Click -= click);
 
