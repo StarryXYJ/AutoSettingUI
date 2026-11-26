@@ -9,12 +9,36 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia;
 using AutoSettingUI.Avalonia.Controls;
+using AutoSettingUI.Core.Providers;
 using NUnit.Framework;
 
 namespace AutoSettingUI.Avalonia12.Tests;
 
 public class CollectibleTests
 {
+    [Test]
+    public void ReflectionProviderDistinguishesTypesWithTheSameFullName()
+    {
+        var first = new AssemblyLoadContext("first", isCollectible: true);
+        var second = new AssemblyLoadContext("second", isCollectible: true);
+        try
+        {
+            var path = Path.Combine(TestContext.CurrentContext.TestDirectory, "fixture", "CollectibleFixture.dll");
+            var firstType = first.LoadFromAssemblyPath(path).GetType("CollectibleSettings")!;
+            var secondType = second.LoadFromAssemblyPath(path).GetType("CollectibleSettings")!;
+            var provider = new ReflectionSettingDescriptorProvider();
+            provider.RegisterType(firstType);
+            provider.RegisterType(secondType);
+            var firstMode = provider.GetDescriptor(firstType)!.Properties.Single(p => p.PropertyName == "Mode");
+            var secondMode = provider.GetDescriptor(secondType)!.Properties.Single(p => p.PropertyName == "Mode");
+            Assert.That(provider.GetAllDescriptors(), Has.Count.EqualTo(2));
+            Assert.That(provider.GetDescriptor(firstType.FullName!), Is.SameAs(provider.GetDescriptor(secondType)));
+            Assert.That(firstMode.PropertyType, Is.SameAs(firstType.GetProperty("Mode")!.PropertyType));
+            Assert.That(secondMode.PropertyType, Is.SameAs(secondType.GetProperty("Mode")!.PropertyType));
+        }
+        finally { first.Unload(); second.Unload(); }
+    }
+
     [AvaloniaTest]
     public void NumericPanelReleasesCollectibleContext()
     {

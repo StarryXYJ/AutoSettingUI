@@ -213,7 +213,14 @@ public class AutoSettingGenerator : IIncrementalGenerator
 
         // ISettingDescriptorProvider
         sb.AppendLine("        public SettingClassDescriptor? GetDescriptor(Type type)");
-        sb.AppendLine("            => GetDescriptor(type.FullName ?? type.Name);");
+        sb.AppendLine("        {");
+        foreach (var cls in classes)
+        {
+            var fqn = cls.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            sb.AppendLine($"            if (type == typeof({fqn})) return GetDescriptor(type.FullName ?? type.Name);");
+        }
+        sb.AppendLine("            return null;");
+        sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        public SettingClassDescriptor? GetDescriptor(string typeName)");
         sb.AppendLine("        {");
@@ -225,7 +232,7 @@ public class AutoSettingGenerator : IIncrementalGenerator
         sb.AppendLine("            => new List<SettingClassDescriptor>(_descriptors.Values);");
         sb.AppendLine();
         sb.AppendLine("        public bool HasDescriptor(Type type)");
-        sb.AppendLine("            => HasDescriptor(type.FullName ?? type.Name);");
+        sb.AppendLine("            => GetDescriptor(type) != null;");
         sb.AppendLine();
         sb.AppendLine("        public bool HasDescriptor(string typeName)");
         sb.AppendLine("            => _descriptors.ContainsKey(typeName);");
@@ -281,6 +288,13 @@ public class AutoSettingGenerator : IIncrementalGenerator
         sb.AppendLine("            {");
         sb.Append(GetEnumParsingCases(classes));
         sb.AppendLine("            }");
+        sb.AppendLine("            return null;");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+
+        sb.AppendLine("        public object? GetEnumValue(Type enumType, string value)");
+        sb.AppendLine("        {");
+        sb.Append(GetTypedEnumParsingCases(classes));
         sb.AppendLine("            return null;");
         sb.AppendLine("        }");
         sb.AppendLine();
@@ -1107,6 +1121,23 @@ public class AutoSettingGenerator : IIncrementalGenerator
                         sb.AppendLine($"                case \"{typeFqn}\": return Enum.Parse(typeof({prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}), value);");
                     }
                 }
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string GetTypedEnumParsingCases(IEnumerable<INamedTypeSymbol> classes)
+    {
+        var sb = new StringBuilder();
+        var processedEnums = new HashSet<string>();
+        foreach (var cls in classes)
+        {
+            foreach (var prop in GetPublicInstanceProperties(cls))
+            {
+                if (prop.Type.TypeKind != TypeKind.Enum) continue;
+                var typeFqn = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                if (processedEnums.Add(typeFqn))
+                    sb.AppendLine($"            if (enumType == typeof({typeFqn})) return Enum.Parse(typeof({typeFqn}), value);");
             }
         }
         return sb.ToString();

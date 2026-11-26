@@ -26,6 +26,7 @@ public class GeneratedCollectibleTests
         try
         {
             Assert.That(AotSettingRegistry.GetAllProviders(), Has.Count.EqualTo(2));
+            AssertProviderIdentity(first, second);
             var firstWeak = Close(first);
             Collect(firstWeak);
             Assert.That(firstWeak.IsAlive, Is.False, "The first generated provider must be unregistered on unload.");
@@ -45,11 +46,27 @@ public class GeneratedCollectibleTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AssertProviderIdentity(PanelScope first, PanelScope second)
+    {
+        var firstType = first.Target!.GetType();
+        var secondType = second.Target!.GetType();
+        var providers = AotSettingRegistry.GetAllProviders();
+        var firstProvider = providers.Single(p => p.GetType().Assembly == firstType.Assembly);
+        var secondProvider = providers.Single(p => p.GetType().Assembly == secondType.Assembly);
+        Assert.That(firstProvider.HasDescriptor(firstType), Is.True);
+        Assert.That(firstProvider.HasDescriptor(secondType), Is.False);
+        Assert.That(secondProvider.HasDescriptor(firstType), Is.False);
+        Assert.That(secondProvider.HasDescriptor(secondType), Is.True);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void EditSecondPanel(PanelScope scope)
     {
         var control = scope.Panel!.GetVisualDescendants().OfType<NumericUpDown>().Single();
         control.Value = 27;
         Assert.That(scope.Target!.GetType().GetProperty("Samples")!.GetValue(scope.Target), Is.EqualTo(27));
+        scope.Panel!.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem = "Second";
+        Assert.That(scope.Target.GetType().GetProperty("Mode")!.GetValue(scope.Target)!.ToString(), Is.EqualTo("Second"));
     }
 
     private sealed class PanelScope

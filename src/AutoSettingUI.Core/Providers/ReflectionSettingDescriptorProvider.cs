@@ -9,10 +9,14 @@ namespace AutoSettingUI.Core.Providers;
 /// <summary>
 /// A reflection-based setting descriptor provider.
 /// This is useful for runtime scenarios where source generators are not available.
+/// Type-based lookups distinguish types from different assemblies and load contexts.
+/// When multiple registered types have the same full name, a string lookup returns
+/// the most recently registered descriptor for that name.
 /// </summary>
 public class ReflectionSettingDescriptorProvider : ISettingDescriptorProvider
 {
     private readonly Dictionary<string, SettingClassDescriptor> _descriptors = new();
+    private readonly Dictionary<Type, SettingClassDescriptor> _descriptorsByType = new();
 
     /// <summary>
     /// Registers a type marked with [SettingUI] attribute.
@@ -22,7 +26,8 @@ public class ReflectionSettingDescriptorProvider : ISettingDescriptorProvider
         var descriptor = CreateDescriptor(type);
         if (descriptor is not null)
         {
-            _descriptors[type.FullName!] = descriptor;
+            _descriptors[type.FullName ?? type.Name] = descriptor;
+            _descriptorsByType[type] = descriptor;
         }
     }
 
@@ -40,7 +45,8 @@ public class ReflectionSettingDescriptorProvider : ISettingDescriptorProvider
     /// <inheritdoc />
     public SettingClassDescriptor? GetDescriptor(Type type)
     {
-        return GetDescriptor(type.FullName ?? type.Name);
+        _descriptorsByType.TryGetValue(type, out var descriptor);
+        return descriptor;
     }
 
     /// <inheritdoc />
@@ -53,13 +59,13 @@ public class ReflectionSettingDescriptorProvider : ISettingDescriptorProvider
     /// <inheritdoc />
     public IReadOnlyList<SettingClassDescriptor> GetAllDescriptors()
     {
-        return _descriptors.Values.ToList();
+        return _descriptorsByType.Values.ToList();
     }
 
     /// <inheritdoc />
     public bool HasDescriptor(Type type)
     {
-        return HasDescriptor(type.FullName ?? type.Name);
+        return _descriptorsByType.ContainsKey(type);
     }
 
     /// <inheritdoc />
